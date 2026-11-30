@@ -63,12 +63,33 @@ server log instead, which is enough for local testing.
 | `SEARCH_PROVIDER` | `tavily` (needs `TAVILY_API_KEY`, fastest and fine with parallel calls), `firecrawl` (needs `FIRECRAWL_API_KEY`), `ddgs` (no key) or `wikipedia`. The others act as backups. |
 | `RESEARCH_MAX_SECTIONS`, `RESEARCH_SOURCES_PER_SECTION`, `RESEARCH_PARALLEL_SECTIONS` | Size and speed of a report. |
 | `RESEARCH_VERIFY` | `false` skips claim verification. Used as the baseline in the evals. |
+| `RESEARCH_SYNTHESIS` | `true` (default) writes an Executive Summary and a Conclusion from the finished sections. |
+| `RESEARCH_AUTO_ANALYSIS` | `true` (default) checks every claim against all sources and runs the analysis once a new report is ready. Later edits mark them out of date instead of re-running them. |
 | `RESEARCH_MAX_LLM_CALLS` | Hard cap on LLM calls per run. |
 | `RESEARCH_ROUTING` | `true` (default) routes what is typed in the research box: greetings get a canned reply, quick questions one short LLM answer, and only real topics start a report. `false` sends everything to the research agent. |
 | `SMART_ROUTING`, `GUARDRAILS` | Same idea for the document and report chats: skip retrieval for small talk, and block prompt injection, jailbreaks and harmful requests before any model is called. |
 | `AUTH_ENABLED` | `true` puts everything except the welcome page behind sign-in. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | Sends the sign-up code and reset link. The sender is picked from the Brevo account when left empty. |
 | `SESSION_TTL_DAYS` | How long a login lasts. |
+
+## The report
+
+A finished report reads: **Executive Summary**, the researched sections (starting with background, with a
+comparative analysis where the topic compares things), **Conflicting Information** (when conflict detection is on),
+**Opportunities and Risks**, **Recommendations**, **Conclusion**, **References**.
+
+- The summary and conclusion are written from the report's own verified sentences and keep their citations. When
+  a section changes they are marked *out of date*; "Regenerate from the report" rewrites only them. Older reports
+  get them with "Add summary & conclusion" in the Overview tab.
+- Opportunities, risks and recommendations come from the analysis. Each one names the sections and sources it is
+  based on; its evidence is the report's own sentences citing those sources, and its confidence is the number of
+  independent publishers behind it. Points that cannot be traced to the report are dropped.
+- **Verify** checks every sentence against passages from all sources in the report, not only the ones it cites:
+  supported, partially supported, contradicted or unverified, with the evidence for each. Pages of one publisher,
+  or copies of the same text, count as one origin, so repetition is not mistaken for confirmation.
+- **Sources** lists every cited page with its publish and retrieval dates, the passages it was checked against
+  and the sentences that cite it. **Analysis** shows the sentiment of each source with the sentence behind it, and
+  can be filtered by tone.
 
 ## Using it
 
@@ -109,7 +130,9 @@ app/
     graph.py       main LangGraph graph: guard, plan, outline review, sections, assemble, feedback loop
     section.py     per-section worker graph: search, read, write, verify
     verify.py      claim parsing and the two-stage support check
-    analysis.py    analysis graph: sentiment and recommendations
+    analysis.py    analysis graph: sentiment, insights, opportunities, risks, recommendations (grounded in code)
+    synthesis.py   Executive Summary and Conclusion written from the finished sections
+    factcheck.py   fact-verification graph: every claim against all evidence, independent origins
     conflicts.py   conflict graph: claims, grouping, judge, resolution rules; patches for "Apply to report"
     conflict_trust.py / conflict_values.py   source scoring and value normalisation for it (no LLM)
     kb.py          report to vector store, section by section
