@@ -435,7 +435,9 @@ class ConflictGraph:
     def select(self, state: ConflictState) -> dict[str, Any]:
         report, scope = state["report"], state.get("scope") or {"kind": "all"}
         cache = state.get("cache") or {}
-        written = [i["id"] for i in report["outline"] if report["sections"].get(i["id"], {}).get("text")]
+        # the Executive Summary and Conclusion restate the body: checking them again would only add duplicates
+        written = [i["id"] for i in report["outline"]
+                   if report["sections"].get(i["id"], {}).get("text") and i.get("kind") != "synthesis"]
         kind = scope.get("kind", "all")
         if kind == "section":
             chosen = scope.get("section_id", "")

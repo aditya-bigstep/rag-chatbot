@@ -220,7 +220,8 @@ def _service(tmp_path: Path, llm: Any, search: Any = None, fetch: Any = None, ve
     from app.vectordb.chunking import get_chunker
     from tests.test_research import ChunkStore
 
-    settings: Settings = replace(load_settings(), data_dir=tmp_path, research_verify=verify, research_max_llm_calls=40)
+    settings: Settings = replace(load_settings(), data_dir=tmp_path, research_verify=verify, research_max_llm_calls=40,
+                                 research_synthesis=False, research_auto_analysis=False)
     deps = Deps(llm=llm, fast_llm=llm, search=search or (lambda q, n: []), fetch=fetch or (lambda u: None),
                 embedder=HashEmbedder(), settings=settings)
     return ResearchService(settings, deps, MemorySaver(), get_chunker("recursive", 800, 100), ChunkStore())

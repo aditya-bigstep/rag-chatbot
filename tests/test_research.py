@@ -77,7 +77,9 @@ def llm() -> ScriptedLLM:
 def service(tmp_path: Path, llm: ScriptedLLM) -> ResearchService:
     from app.vectordb.chunking import get_chunker
 
-    settings: Settings = replace(load_settings(), data_dir=tmp_path, research_verify=True, research_max_llm_calls=40)
+    # Summary/conclusion and auto-analysis are covered in tests/test_report_features.py; these tests cover the body.
+    settings: Settings = replace(load_settings(), data_dir=tmp_path, research_verify=True, research_max_llm_calls=40,
+                                 research_synthesis=False, research_auto_analysis=False)
     deps = Deps(
         llm=llm,
         fast_llm=llm,

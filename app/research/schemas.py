@@ -18,7 +18,7 @@ class Plan(BaseModel):
 
 
 class EditOp(BaseModel):
-    action: Literal["expand", "rewrite", "replace_sources", "add", "remove"]
+    action: Literal["expand", "rewrite", "replace_sources", "add", "remove", "regenerate"]
     section_id: str = ""
     title: str = ""
     instruction: str = ""
@@ -48,18 +48,23 @@ class SectionSentiment(BaseModel):
 
 
 class Insight(BaseModel):
-    text: str
+    text: str  # the insight / opportunity / risk, or for a recommendation the action to take
     sections: list[str] = Field(default_factory=list)
     sources: list[int] = Field(default_factory=list)
+    kind: str = ""  # insights: finding | trend | consensus | change | disagreement
+    detail: str = ""  # opportunity: potential benefit; risk: potential impact; recommendation: expected benefit
+    why: str = ""  # recommendation: the finding it follows from
+    limits: str = ""  # recommendation: limitations or risks of acting on it
 
 
 class Analysis(BaseModel):
     overall: SectionSentiment
     sections: list[SectionSentiment] = Field(default_factory=list)
-    takeaways: list[Insight] = Field(default_factory=list)
+    takeaways: list[Insight] = Field(default_factory=list)  # shown as "Key insights"
     opportunities: list[Insight] = Field(default_factory=list)
     risks: list[Insight] = Field(default_factory=list)
-    next_steps: list[Insight] = Field(default_factory=list)
+    recommendations: list[Insight] = Field(default_factory=list)
+    next_steps: list[Insight] = Field(default_factory=list)  # older analyses; new ones use recommendations
 
 
 # --------------------------------------------------------------------------- conflict check (conflicts.py)
