@@ -20,11 +20,13 @@ from app.research.conflict_trust import domain_kind
 from app.research.conflict_values import numbers_in
 from app.research.conflicts import ConflictGraph, flat, patches_for, run_key
 from app.research.deps import Deps
+from app.research.factcheck import FactCheckGraph, new_record, verification_view
 from app.research.graph import ResearchGraph
 from app.research.kb import remove_report, sync_report
 from app.research.reader import domain_of
 from app.research.render import number_sources
 from app.research.store import ReportStore
+from app.research.synthesis import body_basis, is_synthesis
 from app.research.usage import UsageTracker
 
 logger = logging.getLogger(__name__)
@@ -84,8 +86,10 @@ class ResearchService:
         self.graph = ResearchGraph(deps).build(checkpointer)
         self.analysis_graph = AnalysisGraph(deps).build()
         self.conflict_graph = ConflictGraph(deps).build()
+        self.factcheck_graph = FactCheckGraph(deps).build()
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.active: set[str] = set()
+        self.finishing: set[str] = set()  # reports whose verify + analysis pass is running in this process
 
     # ------------------------------------------------------------------ reading
     def get(self, report_id: str) -> dict[str, Any]:
@@ -96,6 +100,16 @@ class ResearchService:
         analysis = report.get("analysis") or {}
         report["analysis_stale"] = bool(analysis) and analysis.get("fingerprint") != report_fingerprint(report)
         report["conflicts"] = conflict_view(report)
+        basis = body_basis(report["outline"], report["sections"])
+        for item in report["outline"]:
+            section = report["sections"].get(item["id"])
+            if is_synthesis(item) and section:
+                section["stale"] = bool(section.get("basis")) and section["basis"] != basis  # body changed since
+        report["has_synthesis"] = any(is_synthesis(item) for item in report["outline"])
+        report["verification"] = verification_view(report)
+        post = report.get("post") or {}
+        if post.get("state") == "running" and report_id not in self.finishing and report_id not in self.active:
+            report["post"] = {**post, "state": "interrupted"}  # the server restarted during the pass
         return report
 
     def summaries(self, user_id: str | None = None) -> list[dict[str, Any]]:
@@ -169,8 +183,50 @@ class ResearchService:
         }
         result = self.analysis_graph.invoke({"report": report}, config=config)
         run = {"kind": "analysis", "at": utc_now(), "seconds": round(time.time() - started, 1), **tracker.summary()}
-        self.store.update(report_id, analysis=result["analysis"], runs=[*report["runs"], run])
+        self._record(report_id, run, analysis=result["analysis"])
         return self.get(report_id)
+
+    def verify(self, report_id: str) -> dict[str, Any]:
+        """Check every claim against all the report's evidence (app/research/factcheck.py). Claims whose text and
+        evidence did not change since the last check reuse their verdicts: no LLM call for them."""
+        report = self._expect(report_id, "ready")
+        cache = (self.store.get(report_id).get("verification") or {}).get("cache", {})
+        tracker = UsageTracker()
+        started = time.time()
+        config = {
+            "callbacks": [tracker],
+            "run_name": "verification",
+            "tags": ["researchpilot", "verification"],
+            "metadata": {"report_id": report_id},
+        }
+        result = self.factcheck_graph.invoke({"report": report, "cache": cache}, config=config)
+        run = {"kind": "verification", "at": utc_now(), "seconds": round(time.time() - started, 1),
+               "search_calls": 0, "pages_read": 0, "checked": len(result.get("results", [])), **tracker.summary()}
+        self._record(report_id, run, verification=new_record(result))
+        return self.get(report_id)
+
+    def finish(self, report_id: str) -> None:
+        """After a new report: verify its claims, then analyse it. Runs in the background; the report is
+        already usable, and a failure here is recorded without touching the report."""
+        steps = (("verifying", self.verify), ("analysing", self.analyze))
+        self.finishing.add(report_id)
+        try:
+            for step, action in steps:
+                self.store.update(report_id, post={"state": "running", "step": step, "at": utc_now()})
+                action(report_id)
+            self.store.update(report_id, post={"state": "done", "step": "", "at": utc_now()})
+        except Exception as exc:
+            logger.exception("Finishing steps failed for %s", report_id)
+            self.store.update(report_id, post={"state": "failed", "step": "", "error": f"{exc}"[:300],
+                                               "at": utc_now()})
+        finally:
+            self.finishing.discard(report_id)
+
+    def _record(self, report_id: str, run: dict[str, Any], **fields: Any) -> None:
+        """Save a result and append its run to Activity, against the newest copy of the report."""
+        with self.store.lock:
+            fresh = self.store.get(report_id)
+            self.store.update(report_id, runs=[*fresh["runs"], run], **fields)
 
     def sync_kb(self, report_id: str) -> dict[str, Any]:
         report = self._expect(report_id, "ready")
@@ -393,6 +449,11 @@ class ResearchService:
             updated_at=utc_now(),
         )
         self.store.save(report)
+        first = kind in ("research", "recovery") and not report.get("analysis") and not report.get("post")
+        if status == "ready" and first and self.settings.research_auto_analysis:
+            self.store.update(report_id, post={"state": "running", "step": "verifying", "at": utc_now()})
+            self.finishing.add(report_id)
+            self.pool.submit(self.finish, report_id)
         if status == "ready" and report.get("kb") and self.vector_store is not None:
             try:  # the report is already in the knowledge base: keep it in step with the edit
                 result = sync_report(report, self.chunker, self.deps.embedder, self.vector_store)
