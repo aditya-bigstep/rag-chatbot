@@ -79,17 +79,26 @@ server log instead, which is enough for local testing.
 5. Open the Analysis tab for sentiment and recommendations.
 6. Open the Chat tab, add the report to the knowledge base and ask questions.
 7. The Activity tab shows what each revision changed and what each run cost in time, tokens and calls.
+8. Open the Conflicts tab and switch conflict detection on to find claims and sources that contradict each other
+   (in a section or across sections), for the whole report, one section or a topic you type. Each conflict is
+   settled with the most trustworthy source (scored in code: authority, recency, proximity to the data,
+   corroboration, transparency), reconciled when the figures cover different periods or scopes, or left
+   unresolved / escalated when the evidence is too close or too weak. "Apply to report" rewrites only the
+   affected sentences as a new section version. While the switch is off nothing is checked or highlighted.
 
 ## Tests and evals
 
 ```bash
-uv run pytest                      # 91 tests, no network or API key needed
+uv run pytest                      # no network or API key needed
 uv run pytest -m contract          # the original milestone contract tests
 uv run ruff check
 
 uv run python -m evals.run --label v1 --no-verify --retrieval dense   # baseline
 uv run python -m evals.run --label v2                                 # full system
 uv run python -m evals.compare v1 v2
+
+uv run python -m evals.conflicts          # conflict check precision/recall on seeded cases (no API calls)
+uv run python -m evals.conflicts --live   # the same cases on the configured LLM
 ```
 
 ## Layout
@@ -101,6 +110,8 @@ app/
     section.py     per-section worker graph: search, read, write, verify
     verify.py      claim parsing and the two-stage support check
     analysis.py    analysis graph: sentiment and recommendations
+    conflicts.py   conflict graph: claims, grouping, judge, resolution rules; patches for "Apply to report"
+    conflict_trust.py / conflict_values.py   source scoring and value normalisation for it (no LLM)
     kb.py          report to vector store, section by section
     search.py      search providers (swappable)      reader.py   safe page fetching
     service.py     background runs, report snapshots  store.py    one JSON file per report
