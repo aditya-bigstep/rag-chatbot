@@ -104,10 +104,6 @@ CLASSIFY_PROMPT = (
     'Shape: {"groups": [{"group": 0, "type": "NUMERIC", "conflict": true, "scope_difference": false, '
     '"topic": "...", "resolved_wording": "...", "balanced_wording": "..."}]}'
 )
-_TOPIC_FILLER = {"the", "and", "of", "on", "in", "for", "to", "a", "an", "about", "what", "how", "why", "is", "are",
-                 "result", "results", "finding", "findings", "data", "report", "effect", "effects", "impact",
-                 "conflict", "conflicts", "claims", "claim", "numbers", "figures"}
-_WORD = re.compile(r"[a-z0-9]+")
 _FLAT = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "‑": "-", " ": " ", " ": " ", " ": " "})
 
@@ -119,7 +115,6 @@ class ConflictState(TypedDict, total=False):
     cache: dict[str, dict[str, Any]]  # section id -> {"key", "claims"}: extraction results, reused between runs
     sections: list[str]  # sections whose claims are compared
     focus: list[str]  # section scope: a conflict must touch one of these
-    relevant: dict[str, list[int]]  # topic scope: sentence indexes per section that match the topic
     claims: list[dict[str, Any]]
     candidates: list[dict[str, Any]]
     verdicts: dict[str, dict[str, Any]]
@@ -166,30 +161,6 @@ def run_key(report: dict[str, Any], scope: dict[str, str]) -> str:
     texts = [report["sections"][i["id"]]["text"] for i in report["outline"] if i["id"] in report["sections"]]
     payload = json.dumps({"texts": texts, "scope": scope}, sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
-
-
-def _stems(text: str) -> set[str]:
-    return {w[:5] for w in _WORD.findall(text.lower()) if w not in _TOPIC_FILLER and len(w) > 2}
-
-
-def topic_matches(report: dict[str, Any], section_ids: list[str], topic: str, embedder: Any) -> dict[str, list[int]]:
-    """Sentences that are about `topic`: shared key words, or a close embedding for paraphrases."""
-    wanted = _stems(topic)
-    if not wanted:
-        return {}
-    rows = [(sid, i, claim["text"]) for sid in section_ids for i, claim in enumerate(report["sections"][sid]["claims"])]
-    if not rows:
-        return {}
-    need = max(1, (len(wanted) + 1) // 2)
-    query = np.array(embedder.embed_query(topic))
-    vectors = np.array(embedder.embed_documents([text for _, _, text in rows]))
-    norms = np.linalg.norm(vectors, axis=1) * (np.linalg.norm(query) or 1.0)
-    close = (vectors @ query) / np.where(norms == 0, 1.0, norms)
-    found: dict[str, list[int]] = {}
-    for (sid, index, text), score in zip(rows, close, strict=True):
-        if len(wanted & _stems(text)) >= need or score >= 0.75:
-            found.setdefault(sid, []).append(index)
-    return found
 
 
 def _cosines(embedder: Any, texts: list[str]) -> np.ndarray:
@@ -469,16 +440,13 @@ class ConflictGraph:
         if kind == "section":
             chosen = scope.get("section_id", "")
             if chosen not in written:
-                return {"sections": [], "focus": [], "relevant": {}}
+                return {"sections": [], "focus": []}
             # the chosen section is read fresh; other sections join the comparison only when already extracted
             # (no extra LLM calls), so a section check also catches cross-section conflicts it can see
             others = [s for s in written if s != chosen and cache.get(s, {}).get("key") == section_key(
                 report["sections"][s])]
-            return {"sections": [chosen, *others], "focus": [chosen], "relevant": {}}
-        if kind == "topic":
-            relevant = topic_matches(report, written, scope.get("topic", ""), self.deps.embedder)
-            return {"sections": [s for s in written if relevant.get(s)], "focus": [], "relevant": relevant}
-        return {"sections": written, "focus": [], "relevant": {}}
+            return {"sections": [chosen, *others], "focus": [chosen]}
+        return {"sections": written, "focus": []}
 
     # 2. atomic claims, each tied to a verbatim quote ---------------------------------------------------------
     def _batches(self, report: dict[str, Any], section_ids: list[str]) -> list[list[str]]:
@@ -583,13 +551,7 @@ class ConflictGraph:
                 stats[key] += value
             for sid, claims in found.items():
                 cache[sid] = {"key": section_key(report["sections"][sid]), "claims": claims}
-        relevant = state.get("relevant") or {}
-        claims = []
-        for sid in state["sections"]:
-            for claim in cache.get(sid, {}).get("claims", []):
-                if state["scope"].get("kind") == "topic" and claim["claim_index"] not in relevant.get(sid, []):
-                    continue
-                claims.append(claim)
+        claims = [claim for sid in state["sections"] for claim in cache.get(sid, {}).get("claims", [])]
         stats["claims"] = len(claims)
         return {"cache": cache, "claims": claims[:MAX_CLAIMS], "stats": stats}
 

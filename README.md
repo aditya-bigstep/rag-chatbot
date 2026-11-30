@@ -80,7 +80,7 @@ server log instead, which is enough for local testing.
 6. Open the Chat tab, add the report to the knowledge base and ask questions.
 7. The Activity tab shows what each revision changed and what each run cost in time, tokens and calls.
 8. Open the Conflicts tab and switch conflict detection on to find claims and sources that contradict each other
-   (in a section or across sections), for the whole report, one section or a topic you type. Each conflict is
+   (in a section or across sections), for the whole report or one section. Each conflict is
    settled with the most trustworthy source (scored in code: authority, recency, proximity to the data,
    corroboration, transparency), reconciled when the figures cover different periods or scopes, or left
    unresolved / escalated when the evidence is too close or too weak. "Apply to report" rewrites only the

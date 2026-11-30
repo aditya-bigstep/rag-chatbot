@@ -292,13 +292,16 @@ def test_results_are_cached_until_text_or_scope_changes(seeded: Any) -> None:
     assert len(runs) == 3 and runs[0]["llm_calls"] == 2 and runs[0]["input_tokens"] == 200 and "seconds" in runs[0]
 
 
-def test_topic_scope_with_no_matching_sentence_costs_nothing(seeded: Any) -> None:
+def test_a_saved_topic_scope_falls_back_to_the_whole_report(seeded: Any) -> None:
     service, llm, report_id = seeded
     service.set_conflicts_enabled(report_id, True)
-    view = service.run_conflicts(report_id, {"kind": "topic", "topic": "burnout results"})
-    assert view["items"] == [] and llm.calls == []
-    view = service.run_conflicts(report_id, {"kind": "topic", "topic": "AI adoption"})
-    assert view["summary"]["total"] == 1
+    record = service.store.get(report_id)["conflicts"]
+    record["scope"] = {"kind": "topic", "section_id": "", "topic": "AI adoption"}  # from before it was removed
+    service.store.update(report_id, conflicts=record)
+    assert service.conflicts(report_id)["scope"] == {"kind": "all", "section_id": ""}
+    with pytest.raises(ValueError, match="Unknown scope"):
+        service.run_conflicts(report_id, {"kind": "topic", "topic": "AI adoption"})
+    assert llm.calls == []
 
 
 def test_dismiss_survives_a_rerun(seeded: Any) -> None:
@@ -429,7 +432,7 @@ def test_conflict_endpoints(api: Any) -> None:
                                "ESCALATE": 0}
     conflict_id = view["items"][0]["conflict_id"]
     assert client.post(base + "/run", json={"scope": "section"}).status_code == 409  # no section picked
-    assert client.post(base + "/run", json={"scope": "topic", "topic": "x"}).status_code == 409
+    assert client.post(base + "/run", json={"scope": "topic", "topic": "AI"}).status_code == 422  # no topic scope
     assert client.post(f"{base}/nope/dismiss", json={}).status_code == 404
     assert client.post(f"{base}/{conflict_id}/dismiss", json={}).json()["summary"]["total"] == 0
     assert client.get(f"/api/research/{report_id}").json()["conflicts"]["summary"]["dismissed"] == 1

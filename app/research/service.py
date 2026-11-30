@@ -30,7 +30,7 @@ from app.research.usage import UsageTracker
 logger = logging.getLogger(__name__)
 BUSY = ("planning", "researching", "revising")
 CONFLICTS_VERSION = 2  # stored results of older conflict checks are ignored (different shape)
-SCOPES = ("all", "section", "topic")
+SCOPES = ("all", "section")
 
 
 def conflict_store(report: dict[str, Any]) -> dict[str, Any]:
@@ -38,10 +38,11 @@ def conflict_store(report: dict[str, Any]) -> dict[str, Any]:
     stored = report.get("conflicts") or {}
     if stored.get("version") != CONFLICTS_VERSION:
         stored = {}
+    scope = stored.get("scope") or {}  # a scope saved before "Custom topic" was removed falls back to "all"
     return {
         "version": CONFLICTS_VERSION,
         "enabled": bool(stored.get("enabled", False)),
-        "scope": stored.get("scope") or {"kind": "all", "section_id": "", "topic": ""},
+        "scope": scope if scope.get("kind") in SCOPES else {"kind": "all", "section_id": ""},
         "key": stored.get("key", ""),
         "checked_at": stored.get("checked_at"),
         "items": stored.get("items", []),
@@ -412,13 +413,8 @@ def clean_scope(scope: dict[str, str], report: dict[str, Any]) -> dict[str, str]
         section_id = scope.get("section_id", "")
         if section_id not in report["sections"]:
             raise ValueError("Pick a section of this report")
-        return {"kind": kind, "section_id": section_id, "topic": ""}
-    if kind == "topic":
-        topic = " ".join(str(scope.get("topic", "")).split())[:120]
-        if len(topic) < 3:
-            raise ValueError("Type a topic of at least 3 characters")
-        return {"kind": kind, "section_id": "", "topic": topic}
-    return {"kind": "all", "section_id": "", "topic": ""}
+        return {"kind": kind, "section_id": section_id}
+    return {"kind": "all", "section_id": ""}
 
 
 def evidence_in(text: str, positions: list[dict[str, Any]]) -> dict[str, Any]:

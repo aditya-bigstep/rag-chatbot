@@ -691,7 +691,7 @@ table.runs th { color: var(--muted); font-weight: 400; }
 .hint.cf-off { margin-top: 12px; max-width: 46ch; }
 
 .cf-scope { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
-.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 8px; background: var(--raised); }
+.seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 8px; background: var(--raised); }
 .seg-opt { position: relative; }
 .seg-opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .seg-opt span { display: block; padding: 6px 4px; border-radius: 6px; text-align: center; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
@@ -700,7 +700,6 @@ table.runs th { color: var(--muted); font-weight: 400; }
 .seg-opt input:disabled { cursor: default; }
 .cf-scope-detail { display: flex; align-items: center; min-height: 36px; margin-top: 8px; } /* same height for every scope: no jump */
 .cf-scope-detail > * { width: 100%; }
-.cf-topic .input { width: 100%; }
 .cf-run-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-height: 28px; }
 .cf-status { font: 12px var(--mono); color: var(--muted); }
 .cf-status.live { color: var(--accent); }

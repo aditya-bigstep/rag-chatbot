@@ -55,9 +55,8 @@ class ConflictToggle(BaseModel):
 
 
 class ConflictRun(BaseModel):
-    scope: Literal["all", "section", "topic"] = "all"
+    scope: Literal["all", "section"] = "all"
     section_id: str = Field(default="", max_length=40)
-    topic: str = Field(default="", max_length=120)
     force: bool = False  # the Re-run button: ignore the cached result
 
 
@@ -255,9 +254,7 @@ def toggle_conflicts(
 @router.post("/{report_id}/conflicts/run")
 def run_conflicts(report_id: str, body: ConflictRun, service: ResearchService = Depends(get_service)) -> dict[str, Any]:
     """Run the check for a scope. Same report text and scope = the cached result (no LLM call) unless force."""
-    if body.scope == "topic":
-        _guard(body.topic)
-    scope = {"kind": body.scope, "section_id": body.section_id, "topic": body.topic}
+    scope = {"kind": body.scope, "section_id": body.section_id}
     try:
         return _call(service.run_conflicts, report_id, scope, body.force)
     except HTTPException:

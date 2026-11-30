@@ -25,7 +25,7 @@
     chatFor: null,
     quiet: false,     // redraw the report without the entrance animation (conflict highlights changed)
     cf: {             // the Conflicts tab
-      scope: null,    // scope being edited: {kind, section_id, topic}
+      scope: null,    // scope being edited: {kind, section_id}
       running: false,
       busy: {},       // conflict id -> "apply" | "find" | "dismiss" while a request runs
       error: "",
@@ -590,7 +590,7 @@
 
   function scopeDraft() {
     const view = state.report.conflicts;
-    if (!state.cf.scope) state.cf.scope = { kind: "all", section_id: "", topic: "", ...view.scope };
+    if (!state.cf.scope) state.cf.scope = { kind: "all", section_id: "", ...view.scope };
     return state.cf.scope;
   }
 
@@ -631,11 +631,9 @@
     const detail = scope.kind === "section"
       ? `<select class="select" data-cf-section aria-label="Section to check" ${state.cf.running ? "disabled" : ""}>${sections.map((item) =>
           `<option value="${item.id}" ${item.id === scope.section_id ? "selected" : ""}>${report.outline.indexOf(item) + 1}. ${esc(item.title)}</option>`).join("")}</select>`
-      : scope.kind === "topic"
-        ? `<form class="cf-topic" data-cf-topic-form><input class="input" name="topic" data-cf-topic value="${esc(scope.topic)}" maxlength="120" placeholder="e.g. burnout results" aria-label="Topic to check" ${state.cf.running ? "disabled" : ""}></form>`
-        : `<p class="hint cf-scope-hint">Every section, and claims that clash across sections.</p>`;
+      : `<p class="hint cf-scope-hint">Every section, and claims that clash across sections.</p>`;
     const status = state.cf.running
-      ? `<span class="cf-status live">Checking ${scope.kind === "all" ? `${sections.length} sections` : scope.kind === "section" ? "the section" : "the topic"}…</span>`
+      ? `<span class="cf-status live">Checking ${scope.kind === "all" ? `${sections.length} sections` : "the section"}…</span>`
       : view.checked_at ? `<span class="cf-status">Last checked: ${when(view.checked_at)}</span>` : `<span class="cf-status">Not checked yet</span>`;
 
     let results;
@@ -656,7 +654,7 @@
     }
     return `${toggle}
       <fieldset class="cf-scope"><legend class="visually-hidden">What to check</legend>
-        <div class="seg">${radio("all", "Entire report")}${radio("section", "Selected section")}${radio("topic", "Custom topic")}</div>
+        <div class="seg">${radio("all", "Entire report")}${radio("section", "Selected section")}</div>
         <div class="cf-scope-detail">${detail}</div>
       </fieldset>
       <div class="cf-run-row">
@@ -762,23 +760,17 @@
 
   function applyView(view) {
     state.report.conflicts = view;
-    state.cf.scope = { kind: "all", section_id: "", topic: "", ...view.scope };
+    state.cf.scope = { kind: "all", section_id: "", ...view.scope };
   }
 
   async function runConflicts(force) {
     const scope = scopeDraft();
-    if (scope.kind === "topic" && scope.topic.trim().length < 3) {
-      state.cf.error = "Type a topic of at least 3 characters.";
-      redrawConflicts(false);
-      side.querySelector("[data-cf-topic]")?.focus();
-      return;
-    }
     if (scope.kind === "section" && !scope.section_id) scope.section_id = state.report.outline.find((i) => state.report.sections[i.id]?.text)?.id || "";
     state.cf.running = true;
     state.cf.error = "";
     redrawConflicts(false);
     try {
-      const view = await api("/conflicts/run", { method: "POST", body: { scope: scope.kind, section_id: scope.section_id, topic: scope.topic, force } });
+      const view = await api("/conflicts/run", { method: "POST", body: { scope: scope.kind, section_id: scope.section_id, force } });
       applyView(view);
       state.cf.scope = { ...scope };
     } catch (error) {
@@ -859,25 +851,11 @@
     if (target.name === "cf-scope") {
       scope.kind = target.value;
       state.cf.error = "";
-      if (scope.kind === "topic") {
-        redrawConflicts(false);
-        side.querySelector("[data-cf-topic]")?.focus();
-        if (scope.topic.trim().length >= 3) runConflicts(false);
-      } else {
-        runConflicts(false);
-      }
+      runConflicts(false);
     } else if (target.dataset.cfSection !== undefined) {
       scope.section_id = target.value;
       runConflicts(false);
     }
-  });
-  side.addEventListener("input", (event) => {
-    if (event.target.dataset.cfTopic !== undefined) scopeDraft().topic = event.target.value;
-  });
-  side.addEventListener("submit", (event) => {
-    if (!event.target.matches("[data-cf-topic-form]")) return;
-    event.preventDefault();
-    runConflicts(false);
   });
 
   // A highlighted sentence opens its conflict card.
