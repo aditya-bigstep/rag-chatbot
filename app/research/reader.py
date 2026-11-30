@@ -91,7 +91,19 @@ def download(url: str) -> dict[str, Any] | None:
         return None
     title_match = _TITLE.search(html)
     title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else ""
-    return {"url": url, "title": title[:160] or domain_of(url), "text": text[:MAX_CHARS]}
+    page = {"url": url, "title": title[:160] or domain_of(url), "text": text[:MAX_CHARS]}
+    return {**page, "published": published_date(html)}
+
+
+def published_date(html: str) -> str:
+    """The page's publication date as YYYY-MM-DD, or "" when the page does not say.
+    The conflict check uses it to tell which of two disagreeing sources is newer."""
+    try:
+        metadata = trafilatura.extract_metadata(html)
+    except Exception:  # metadata is a nice-to-have: a page it cannot parse is still a page
+        return ""
+    date = str(getattr(metadata, "date", "") or "")
+    return date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else ""
 
 
 def make_fetch(cache_dir: Path | None = None) -> FetchFn:

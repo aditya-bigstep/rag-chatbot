@@ -140,6 +140,7 @@ class SectionWorker:
                 "domain": domain_of(page["url"]),
                 "words": words,
                 "trust": round(score_source(domain_of(page["url"]), words), 2),
+                "published": page.get("published", ""),
                 "fetched_at": utc_now(),
             }
             passages += [{"source_id": sid, "text": sanitize_chunk(text)} for text in split_passages(page["text"])]
