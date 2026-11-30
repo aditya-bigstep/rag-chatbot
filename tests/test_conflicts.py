@@ -150,6 +150,21 @@ def test_a_claim_without_a_comparable_value_takes_no_side() -> None:
     assert sides == [["USD 2.65 billion"], ["USD 2.95 billion"]]
 
 
+def test_two_wordings_without_figures_are_not_reported_as_reconciled() -> None:
+    from app.research.conflicts import settle
+    from app.research.schemas import GroupVerdict
+
+    def side(source: str, value: str) -> dict[str, Any]:
+        claim = {"value": value, "stance": "", "entity": "productivity", "metric": "variation", "period": ""}
+        trust = {"total": 0.5, "primary": False}
+        return {"claim_id": source, "source_id": source, "value": value, "period": "", "_claims": [claim],
+                "trust": trust, "sentences": []}
+
+    candidate = {"kind": "conflict", "sections": ["s1"],
+                 "sides": [side("a", "varies enormously"), side("b", "varies significantly")]}
+    assert settle(candidate, GroupVerdict(group=0, type="DEFINITIONAL", scope_difference=True)) is None
+
+
 def test_fabricated_quote_is_rejected() -> None:
     items, stats, _ = run_case(CASE["fabricated_quote_is_rejected"])
     assert items == []

@@ -464,7 +464,8 @@
       <div class="card-row">${esc(window.Insights ? window.Insights.dates(source) : "")}</div>
       ${claim.quote ? `<p class="q">${esc(claim.quote)}</p><p class="hint" style="margin-top:6px">Closest passage in the sources this sentence cites</p>` : ""}
       ${status ? `<div class="card-row"><span class="pill ${status.cls}">${status.text}</span><span>${verdict.origins} independent origin${verdict.origins === 1 ? "" : "s"}${verdict.repeated ? " · repeated copies" : ""}</span>
-        <button type="button" class="linkish" data-go-verify-claim="${chip.dataset.sec}:${chip.dataset.claim}">Details</button></div>` : ""}`;
+        <button type="button" class="linkish" data-go-verify-claim="${chip.dataset.sec}:${chip.dataset.claim}">Details</button></div>`
+        : report.verification ? '<div class="card-row"><span class="pill">Not checked yet</span><span>Re-check in the Verify tab</span></div>' : ""}`;
     pop.hidden = false;
     const box = chip.getBoundingClientRect();
     const left = Math.min(innerWidth - pop.offsetWidth - 12, Math.max(12, box.left - 40));

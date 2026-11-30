@@ -400,6 +400,10 @@ def settle(candidate: dict[str, Any], verdict: GroupVerdict) -> ConflictResult |
     sides = candidate["sides"]
     best = sides[0]
     resolution, confidence = decide(kind, candidate)
+    if resolution == "RECONCILED" and all(value_kind(side["_claims"][0]) in ("text", "none") for side in sides):
+        # "varies enormously" vs "varies significantly": two wordings with no figure or date are not a conflict
+        # that needs reconciling, and showing them would only add noise
+        return None
     topic = verdict.topic.strip()[:80] or f"{best['_claims'][0]['entity']} {best['_claims'][0]['metric']}".strip()
     query = ""
     if resolution == "ESCALATE":
