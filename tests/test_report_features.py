@@ -343,6 +343,16 @@ def test_fact_verification_statuses_and_evidence() -> None:
     assert all(any(e["excerpt"] in p for p in passages) for r in result["results"] for e in r["evidence"])
 
 
+def test_a_cited_source_the_write_check_accepted_is_not_called_a_contradiction() -> None:
+    table = {**TABLE, ("Output per hour", "news-one.com"): "contradicts"}  # its own, already-accepted source
+    result = run_factcheck(judge_from(table), fc_report())
+    output = next(r for r in result["results"] if r["text"].startswith("Output per hour"))
+    assert output["status"] == "partial"
+    assert output["evidence"][0]["checks_disagree"] is True
+    ran = next(r for r in result["results"] if r["text"].startswith("The pilot ran"))
+    assert ran["status"] == "contradicted"  # a different source contradicting it still counts
+
+
 def test_repeated_copies_are_not_independent_confirmation() -> None:
     result = run_factcheck(judge_from(TABLE), fc_report())
     covered = next(r for r in result["results"] if r["text"].startswith("The pilot covered"))
@@ -468,3 +478,14 @@ def test_api_verify_analyse_regenerate_and_export(api: Any) -> None:
     export = client.get(base + "/export.md").text
     assert export.startswith("# Electric scooters in cities") and "## Executive Summary" in export
     assert client.get(base).json()["sections"][SUMMARY_ID]["version"] == 2
+
+
+def test_report_page_has_the_new_panels_and_scripts(api: Any) -> None:
+    client, report_id = api
+    page = client.get(f"/research/{report_id}").text
+    tabs = re.findall(r'data-tab="(\w+)">([^<]+)<', page)
+    assert tabs == [("outline", "Overview"), ("sources", "Sources"), ("verify", "Verify"), ("analysis", "Analysis"),
+                    ("conflicts", "Conflicts"), ("chat", "Chat"), ("activity", "Activity")]
+    assert page.index("app/insights.js") < page.index("app/report.js")  # renderers load before the page script
+    for script in ("insights.js", "report.js"):
+        assert client.get(f"/static/app/{script}").status_code == 200
