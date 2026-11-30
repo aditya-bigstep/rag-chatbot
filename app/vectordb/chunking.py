@@ -39,6 +39,7 @@ class Chunker(Protocol):
 ### protocol meaning -> Any object that acts as a chunker must have a chunk() method that accepts a Document and
 ### returns a list of Chunk objects.
 
+
 class LangChainChunker:
     """Wraps any `split_text(text) -> list[str]` function and builds our Chunk objects."""
 

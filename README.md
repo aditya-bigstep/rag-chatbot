@@ -9,6 +9,9 @@ Built with LangGraph, LangChain, FastAPI, Chroma, fastembed and LangSmith.
 
 - Architecture and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Evaluation results and the v1 vs v2 comparison: [docs/EVALUATION.md](docs/EVALUATION.md)
+- The original project brief: [docs/PROJECT_BRIEF.md](docs/PROJECT_BRIEF.md)
+- System design and next steps (open in a browser): [docs/system-design.html](docs/system-design.html), [docs/next-steps.html](docs/next-steps.html)
+- Presentations: [docs/presentations/](docs/presentations/)
 
 ## Setup
 
@@ -112,7 +115,8 @@ comparative analysis where the topic compares things), **Conflicting Information
 ```bash
 uv run pytest                      # no network or API key needed
 uv run pytest -m contract          # the original milestone contract tests
-uv run ruff check
+uv run ruff check                  # lint
+uv run ruff format --check         # formatting
 
 uv run python -m evals.run --label v1 --no-verify --retrieval dense   # baseline
 uv run python -m evals.run --label v2                                 # full system
@@ -145,5 +149,10 @@ app/
   api/             JSON endpoints
 evals/             test topics, judges, metrics, runner, comparison
 templates/, static/   the UI: welcome page (three.js + Motion + the scroll engine), auth page, app pages
-tests/
+scripts/           check_setup.py, the key and model check that start.sh runs
+tests/             unit tests, plus tests/contract/ for the training milestones
+data/              sample documents (tracked) and everything the app writes at runtime (ignored)
+docs/              architecture, evaluation, project brief, system design, presentations
 ```
+
+`TRAINEE_TASKS.md` and `self_check.py` are the original training milestones and their pass/fail check.

@@ -37,9 +37,9 @@ def load_document(path: Path) -> Document:
     doc_id = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:16]
     return Document(id=doc_id, text=text, source=path.name, metadata={"suffix": path.suffix.lower()})
 
+
 ## switched sha1 to sha256 -> both are deterministic( same input -> same output) [useful for reidentifying documents]
 ## hexdigest() converts hash to human readable
-
 
 
 def ingest_file(path: Path, *, chunker: Chunker, embedder: Embedder, store: VectorStore) -> int:
@@ -69,9 +69,9 @@ def ingest_file(path: Path, *, chunker: Chunker, embedder: Embedder, store: Vect
     # Let the caller know how many chunks went in.
     return len(chunks)
 
+
 ## checks if there is something in chunks -> if yes -> store vector and chunks of that output
 ## return length of how many saved
-
 
 
 def ingest_directory(directory: Path, *, chunker: Chunker, embedder: Embedder, store: VectorStore) -> int:
@@ -80,4 +80,3 @@ def ingest_directory(directory: Path, *, chunker: Chunker, embedder: Embedder, s
     files = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_SUFFIXES)
     # Ingest them one by one and add up the chunk counts.
     return sum(ingest_file(p, chunker=chunker, embedder=embedder, store=store) for p in files)
-

@@ -28,9 +28,14 @@ class AnswerScore(BaseModel):
     refused: bool
 
 
-def get_judge() -> Any:
+def judge_spec() -> tuple[str, str]:
+    """(provider, model) from EVAL_JUDGE, written as provider:model."""
     provider, _, model = os.getenv("EVAL_JUDGE", "groq:qwen/qwen3.8-27b").partition(":")
-    return build_model(provider, model)
+    return provider.strip().lower(), model.strip()
+
+
+def get_judge() -> Any:
+    return build_model(*judge_spec())
 
 
 def judge_claims(judge: Any, pairs: list[tuple[str, str]]) -> list[bool]:

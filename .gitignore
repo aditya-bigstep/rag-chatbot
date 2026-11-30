@@ -1,19 +1,25 @@
+# Python
 .venv/
 __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Secrets and local settings
 .env
-self_check_report.json
+
+# OS
+.DS_Store
+
+# Runtime data: everything the app writes under data/ (the sample documents stay tracked)
+data/*.sqlite*
+data/memory/
+data/research/
 data/sessions/*.json
 data/vectorstore/*
 !data/vectorstore/.gitkeep
 
-data/checkpoints.sqlite*
-
-.DS_Store
-
-data/research/
+# Generated output
+self_check_report.json
 evals/results/vectors/
 scrollcraft/builds/*/lab/
-data/accounts.sqlite*
