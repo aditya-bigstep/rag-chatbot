@@ -23,6 +23,15 @@
     fresh: [],        // sections changed by the last run
     wasBusy: false,
     chatFor: null,
+    quiet: false,     // redraw the report without the entrance animation (conflict highlights changed)
+    cf: {             // the Conflicts tab
+      scope: null,    // scope being edited: {kind, section_id, topic}
+      running: false,
+      busy: {},       // conflict id -> "apply" | "find" | "dismiss" while a request runs
+      error: "",
+      autoKey: "",    // the report version + scope the last automatic run was for (never loop on a failure)
+      showDismissed: false,
+    },
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -92,12 +101,13 @@
     drawHeader();
     drawWait();
     if (state.tab === "outline" || state.tab === "activity") drawSide();
-    const key = [report.status, report.updated_at, JSON.stringify(state.live), Boolean(report.analysis), report.session_id].join("|");
+    const key = [report.status, report.updated_at, JSON.stringify(state.live), Boolean(report.analysis), report.session_id, conflictKey()].join("|");
     if (key === state.drawn) return;
     state.drawn = key;
     drawSheet();
     drawSide();
     composer.hidden = report.status !== "ready";
+    autoCheckConflicts();
   }
 
   function drawHeader() {
@@ -177,9 +187,10 @@
       for (const id of state.fresh) $("#sec-" + id)?.classList.add("fresh");
       $("#sec-" + state.fresh[0])?.scrollIntoView({ block: "start" });
       state.fresh = [];
-    } else if (!BUSY.includes(report.status)) {
+    } else if (!BUSY.includes(report.status) && !state.quiet) {
       enter(".sec, .outline-item", sheet);
     }
+    state.quiet = false;
   }
 
   // Highlight the section being read in the Outline tab.
@@ -239,12 +250,17 @@
   function paragraphs(section) {
     const numbers = state.report.numbers;
     const groups = {};
+    const flagged = conflictMarks(section);
     section.claims.forEach((claim, i) => {
       const chips = claim.source_ids.filter((sid) => numbers[sid]).map((sid) =>
         `<a class="cite" href="#" data-sec="${section.id}" data-claim="${i}" data-sid="${sid}" aria-label="Source ${numbers[sid]}">${citeLabel(numbers[sid])}</a>`).join("");
       const end = /[.!?]$/.test(claim.text) ? claim.text.slice(-1) : "";
       const text = end ? claim.text.slice(0, -1) : claim.text;
-      (groups[claim.para] ||= []).push(`<span class="c ${claim.status}">${esc(text)}</span> ${chips}${end}`);
+      const marks = flagged[i] || [];
+      const mark = marks.length
+        ? ` cf-mark" data-cf="${marks[0].id}" tabindex="0" role="button" title="${marks.map((m) => `Conflict ${m.label}`).join(", ")} - click to view" aria-label="${esc(text)}. Conflict ${marks.map((m) => m.label).join(", ")}, press Enter to view`
+        : "";
+      (groups[claim.para] ||= []).push(`<span class="c ${claim.status}${mark}">${esc(text)}</span> ${chips}${end}`);
     });
     return Object.values(groups).map((lines) => `<p>${lines.join(" ")}</p>`).join("");
   }
@@ -437,7 +453,7 @@
       if (state.chatFor !== state.report.session_id + state.report.status) drawChat();
       return;
     }
-    side.innerHTML = { outline: outlineHtml, sources: sourcesHtml, analysis: analysisHtml, activity: activityHtml }[state.tab]();
+    side.innerHTML = { outline: outlineHtml, sources: sourcesHtml, analysis: analysisHtml, conflicts: conflictsHtml, activity: activityHtml }[state.tab]();
     const log = side.querySelector(".log");
     if (log) log.scrollTop = log.scrollHeight;
   }
@@ -449,8 +465,10 @@
       const section = report.sections[item.id];
       const doing = state.live[item.id];
       const trust = section && section.text ? Math.round(section.trust * 100) + "%" : "";
+      const clashes = conflictsOn() ? report.conflicts.per_section[item.id] || 0 : 0;
+      const chip = clashes ? `<span class="pill warn cf-chip" title="${clashes} conflict${clashes > 1 ? "s" : ""} in this section">${clashes} conflict${clashes > 1 ? "s" : ""}</span>` : "";
       return `<a class="toc-link ${state.here === "sec-" + item.id ? "here" : ""}" href="#sec-${item.id}">
-        <span class="toc-row"><span class="t">${i + 1}. ${esc(item.title)}</span>
+        <span class="toc-row"><span class="t">${i + 1}. ${esc(item.title)}</span>${chip}
         <span class="n ${doing ? "live" : ""}">${doing || trust}</span></span>
         <span class="meter"><i style="transform: scaleX(${section ? section.trust : 0})"></i></span></a>`;
     }).join("");
@@ -529,6 +547,366 @@
       ${group("Risks", analysis.risks)}${group("Next steps", analysis.next_steps)}`;
   }
 
+  // ---------------------------------------------------------------- conflicts between sources
+  // Off by default and per report. While off nothing is highlighted, counted or sent to the server.
+  const RESOLUTION = {
+    RESOLVED: { cls: "ok", text: "Resolved" }, RECONCILED: { cls: "", text: "Reconciled" },
+    UNRESOLVED: { cls: "warn", text: "Unresolved" }, ESCALATE: { cls: "bad", text: "Escalate" },
+  };
+  const TRUST_PARTS = [
+    ["authority", "Authority", 0.30], ["recency", "Recency", 0.20], ["proximity", "Proximity to data", 0.20],
+    ["corroboration", "Corroboration", 0.20], ["transparency", "Transparency", 0.10],
+  ];
+
+  function conflictsOn() {
+    return Boolean(state.report && state.report.conflicts && state.report.conflicts.enabled);
+  }
+
+  function liveConflicts() {
+    return conflictsOn() ? state.report.conflicts.items.filter((item) => !item.dismissed) : [];
+  }
+
+  function conflictKey() {
+    const view = state.report && state.report.conflicts;
+    if (!view) return "";
+    return [view.enabled, view.checked_at, view.items.map((i) => i.conflict_id + i.dismissed + (i.applied_at || "")).join(",")].join("/");
+  }
+
+  // claim index -> conflicts it is part of, only while the sentence still reads the same
+  function conflictMarks(section) {
+    const marks = {};
+    for (const item of liveConflicts()) {
+      for (const side of item.positions) {
+        for (const ref of side.sentences) {
+          const claim = section.claims[ref.claim_index];
+          if (ref.section_id !== section.id || !claim || claim.text !== ref.text) continue;
+          const list = (marks[ref.claim_index] ||= []);
+          if (!list.some((m) => m.id === item.conflict_id)) list.push({ id: item.conflict_id, label: item.label });
+        }
+      }
+    }
+    return marks;
+  }
+
+  function scopeDraft() {
+    const view = state.report.conflicts;
+    if (!state.cf.scope) state.cf.scope = { kind: "all", section_id: "", topic: "", ...view.scope };
+    return state.cf.scope;
+  }
+
+  function when(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString()} ${time}`;
+  }
+
+  function summaryLine(view) {
+    const s = view.summary;
+    const n = s.total;
+    let line = `${n} conflict${n === 1 ? "" : "s"}: ${s.RESOLVED} resolved, ${s.RECONCILED} reconciled, ${s.UNRESOLVED} unresolved`;
+    if (s.ESCALATE) line += `, ${s.ESCALATE} to escalate`;
+    return line;
+  }
+
+  function conflictsHtml() {
+    const report = state.report;
+    const view = report.conflicts;
+    const on = view.enabled;
+    const toggle = `<div class="cf-switch-row">
+        <span class="cf-switch-label" id="cf-label">Conflict detection</span>
+        <button type="button" class="switch" data-cf-toggle aria-pressed="${on}" aria-labelledby="cf-label cf-state">
+          <span class="switch-track" aria-hidden="true"><i></i></span><span class="switch-text" id="cf-state">${on ? "ON" : "OFF"}</span>
+        </button></div>`;
+    if (!on) {
+      return `${toggle}<p class="hint cf-off">When on, the report is checked for claims and sources that contradict each other, within a section and across sections. Each conflict is settled with the most trustworthy source, or shown with all sides when the evidence is too close to call.</p>
+        <p class="hint cf-off">While off, nothing is checked, highlighted or sent to a model.</p>`;
+    }
+    if (report.status !== "ready" && !view.checked_at) return `${toggle}<p class="hint">Conflicts can be checked once the report is ready.</p>`;
+    const revising = report.status !== "ready";
+
+    const scope = scopeDraft();
+    const sections = report.outline.filter((item) => report.sections[item.id]?.text);
+    const radio = (kind, label) => `<label class="seg-opt"><input type="radio" name="cf-scope" value="${kind}" ${scope.kind === kind ? "checked" : ""} ${state.cf.running ? "disabled" : ""}><span>${label}</span></label>`;
+    const detail = scope.kind === "section"
+      ? `<select class="select" data-cf-section aria-label="Section to check" ${state.cf.running ? "disabled" : ""}>${sections.map((item) =>
+          `<option value="${item.id}" ${item.id === scope.section_id ? "selected" : ""}>${report.outline.indexOf(item) + 1}. ${esc(item.title)}</option>`).join("")}</select>`
+      : scope.kind === "topic"
+        ? `<form class="cf-topic" data-cf-topic-form><input class="input" name="topic" data-cf-topic value="${esc(scope.topic)}" maxlength="120" placeholder="e.g. burnout results" aria-label="Topic to check" ${state.cf.running ? "disabled" : ""}></form>`
+        : `<p class="hint cf-scope-hint">Every section, and claims that clash across sections.</p>`;
+    const status = state.cf.running
+      ? `<span class="cf-status live">Checking ${scope.kind === "all" ? `${sections.length} sections` : scope.kind === "section" ? "the section" : "the topic"}…</span>`
+      : view.checked_at ? `<span class="cf-status">Last checked: ${when(view.checked_at)}</span>` : `<span class="cf-status">Not checked yet</span>`;
+
+    let results;
+    if (state.cf.running) {
+      results = '<div class="card cf-card cf-skel" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'.repeat(2);
+    } else if (!view.checked_at) {
+      results = '<p class="hint">Choose a scope to start the check.</p>';
+    } else {
+      const items = view.items.filter((item) => !item.dismissed);
+      const hidden = view.items.filter((item) => item.dismissed);
+      results = `<p class="cf-summary">${summaryLine(view)}</p>`;
+      if (view.stale) results += '<p class="notice cf-note">The report changed after this check. Re-run it to update the results.</p>';
+      results += items.length ? items.map(conflictCard).join("") : '<p class="hint cf-empty">No conflicts found in the selected scope.</p>';
+      if (hidden.length) {
+        results += `<button type="button" class="linkish" data-cf-show-dismissed aria-expanded="${state.cf.showDismissed}">${hidden.length} dismissed · ${state.cf.showDismissed ? "hide" : "show"}</button>`;
+        if (state.cf.showDismissed) results += hidden.map(conflictCard).join("");
+      }
+    }
+    return `${toggle}
+      <fieldset class="cf-scope"><legend class="visually-hidden">What to check</legend>
+        <div class="seg">${radio("all", "Entire report")}${radio("section", "Selected section")}${radio("topic", "Custom topic")}</div>
+        <div class="cf-scope-detail">${detail}</div>
+      </fieldset>
+      <div class="cf-run-row">
+        <button type="button" class="btn small" data-cf-run ${state.cf.running || revising ? "disabled" : ""}>Re-run</button>
+        <span aria-live="polite">${status}</span>
+      </div>
+      ${revising ? '<p class="notice cf-note" aria-live="polite">The report is being revised. The check runs again when it is done.</p>' : ""}
+      ${state.cf.error ? `<p class="notice bad cf-note" role="alert">${esc(state.cf.error)}</p>` : ""}
+      <div class="cf-results" aria-busy="${state.cf.running}">${results}</div>`;
+  }
+
+  function trustBreakdown(trust) {
+    const rows = TRUST_PARTS.map(([key, label, weight]) => `<div class="cf-part">
+        <span>${label} <small>×${weight.toFixed(2)}</small></span>
+        <span class="meter" aria-hidden="true"><i style="transform:scaleX(${trust[key]})"></i></span>
+        <span class="cf-num">${trust[key].toFixed(2)}</span></div>`).join("");
+    const facts = [trust.kind, trust.published ? `published ${trust.published}` : "no publish date", trust.primary ? "primary source" : "",
+      trust.corroborating.length ? `backed by ${trust.corroborating.length} other site${trust.corroborating.length > 1 ? "s" : ""}` : ""].filter(Boolean);
+    return `<details class="cf-trust">
+        <summary><span class="meter" aria-hidden="true"><i style="transform:scaleX(${trust.total})"></i></span><span>trust ${trust.total.toFixed(2)}</span></summary>
+        <div class="cf-parts">${rows}<p class="hint">${esc(facts.join(" · "))}</p></div></details>`;
+  }
+
+  // Older reports stored page titles with HTML entities ("&amp;", "&#8211;"): show them as text.
+  function plainTitle(text) {
+    const box = document.createElement("textarea");
+    box.innerHTML = text || "";
+    return box.value;
+  }
+
+  function conflictSide(item, side) {
+    const report = state.report;
+    const n = report.numbers[side.source_id];
+    const win = item.winning_claim_id === side.claim_id;
+    const value = [side.value, side.period].filter(Boolean).join(" · ");
+    return `<div class="cf-side ${win ? "win" : ""}">
+        <div class="cf-side-head">
+          ${n ? `<a class="cite" href="#ref-${n}" data-ref aria-label="Reference ${n}">${citeLabel(n)}</a>` : ""}
+          <a class="cf-src" href="${esc(side.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(side.title) || side.domain)}</a>
+          ${win ? '<span class="pill ok">Preferred</span>' : ""}
+        </div>
+        <div class="card-row"><span class="pill">${esc(side.domain.replace(/^www\./, ""))}</span>${value ? `<span class="cf-value">${esc(value)}</span>` : ""}</div>
+        <blockquote class="q">“${esc(side.quote)}”</blockquote>
+        ${side.also.length ? `<p class="hint">${side.also.length} more source${side.also.length > 1 ? "s" : ""} state the same.</p>` : ""}
+        ${trustBreakdown(side.trust)}
+      </div>`;
+  }
+
+  function conflictCard(item) {
+    const report = state.report;
+    const res = RESOLUTION[item.resolution];
+    const titles = Object.fromEntries(report.outline.map((entry, i) => [entry.id, `${i + 1}. ${entry.title}`]));
+    const busy = state.cf.busy[item.conflict_id];
+    const stale = report.conflicts.stale;
+    const applyOff = busy || item.applied_at || stale || !item.report_wording || report.status !== "ready";
+    const applyTitle = item.applied_at ? "Already applied" : stale ? "Re-run the check first" : "Rewrite only the affected sentences";
+    const leads = (item.leads || []).length ? `<div class="cf-leads"><span class="hint">Primary source search</span>${item.leads.map((lead) => {
+      const side = item.positions.find((p) => p.claim_id === lead.supports);
+      return `<div class="cf-lead"><a href="${esc(lead.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(lead.title) || lead.domain)}</a>
+        <div class="card-row"><span class="pill">${esc(lead.domain)}</span><span class="pill">${esc(lead.kind)}</span>${side ? `<span class="pill ok">states ${esc(side.value)}</span>` : '<span class="pill">no matching figure</span>'}</div>
+        ${lead.quote ? `<blockquote class="q">“${esc(lead.quote)}”</blockquote>` : ""}</div>`;
+    }).join("")}</div>` : "";
+    return `<article class="card cf-card ${item.dismissed ? "is-dismissed" : ""}" id="cf-${item.conflict_id}" data-cf-card="${item.conflict_id}" tabindex="-1" aria-labelledby="cf-t-${item.conflict_id}">
+      <div class="cf-badges">
+        <span class="cf-id">${item.label}</span>
+        <span class="pill cf-type">${item.type}</span>
+        <span class="pill ${res.cls}">${item.resolution}</span>
+        <span class="cf-conf">${item.confidence} confidence</span>
+      </div>
+      <h4 class="cf-topic" id="cf-t-${item.conflict_id}">${esc(item.topic)}</h4>
+      <div class="card-row cf-secs">${item.sections.map((sid) => `<a class="pill cf-sec" href="#sec-${sid}" title="${esc(titles[sid] || sid)}">${esc(titles[sid] || sid)}</a>`).join("")}</div>
+      <div class="cf-sides">${item.positions.map((side) => conflictSide(item, side)).join("")}</div>
+      <p class="cf-why">${esc(item.rationale)}</p>
+      ${item.report_wording ? `<div class="cf-wording"><span class="hint">${item.resolution === "RESOLVED" ? "Resolved wording" : "Suggested wording"}</span><p>${esc(item.report_wording)}</p></div>` : ""}
+      ${item.search_query && !leads ? `<p class="hint">Suggested search: “${esc(item.search_query)}”</p>` : ""}
+      ${leads}
+      <div class="cf-actions">
+        ${item.dismissed ? `<button type="button" class="btn small" data-cf-restore="${item.conflict_id}">Restore</button>` : `
+        <button type="button" class="btn small primary" data-cf-apply="${item.conflict_id}" ${applyOff ? "disabled" : ""} title="${applyTitle}">${busy === "apply" ? "Applying…" : item.applied_at ? "Applied" : "Apply to report"}</button>
+        ${item.resolution === "ESCALATE" ? `<button type="button" class="btn small" data-cf-find="${item.conflict_id}" ${busy ? "disabled" : ""}>${busy === "find" ? "Searching…" : "Find primary source"}</button>` : ""}
+        <button type="button" class="btn small" data-cf-dismiss="${item.conflict_id}" ${busy ? "disabled" : ""}>Dismiss</button>`}
+      </div></article>`;
+  }
+
+  // Redraw the panel (and, when highlights changed, the report) but keep keyboard focus where it was.
+  function redrawConflicts(sheetToo) {
+    const focused = document.activeElement;
+    const attrs = focused && side.contains(focused) ? [...focused.attributes] : [];
+    const focusKey = (attrs.find((a) => a.name.startsWith("data-cf-")) || attrs.find((a) => a.name === "name"))?.name || null;
+    const focusValue = focusKey ? focused.getAttribute(focusKey) : null;
+    if (sheetToo) {
+      state.quiet = true;
+      state.drawn = "";
+      draw();
+    } else {
+      drawSide();
+    }
+    if (focusKey) {
+      const selector = focusKey === "name" ? `[name="${focusValue}"]:checked` : `[${focusKey}${focusValue ? `="${focusValue}"` : ""}]`;
+      side.querySelector(selector)?.focus();
+    }
+  }
+
+  function applyView(view) {
+    state.report.conflicts = view;
+    state.cf.scope = { kind: "all", section_id: "", topic: "", ...view.scope };
+  }
+
+  async function runConflicts(force) {
+    const scope = scopeDraft();
+    if (scope.kind === "topic" && scope.topic.trim().length < 3) {
+      state.cf.error = "Type a topic of at least 3 characters.";
+      redrawConflicts(false);
+      side.querySelector("[data-cf-topic]")?.focus();
+      return;
+    }
+    if (scope.kind === "section" && !scope.section_id) scope.section_id = state.report.outline.find((i) => state.report.sections[i.id]?.text)?.id || "";
+    state.cf.running = true;
+    state.cf.error = "";
+    redrawConflicts(false);
+    try {
+      const view = await api("/conflicts/run", { method: "POST", body: { scope: scope.kind, section_id: scope.section_id, topic: scope.topic, force } });
+      applyView(view);
+      state.cf.scope = { ...scope };
+    } catch (error) {
+      state.cf.error = error.message;
+    }
+    state.cf.running = false;
+    state.cf.autoKey = state.report.updated_at + JSON.stringify(scopeDraft());
+    redrawConflicts(true);
+  }
+
+  // ON and never checked, or the report text changed since the last check: check again, once per change.
+  function autoCheckConflicts() {
+    const report = state.report;
+    if (!conflictsOn() || report.status !== "ready" || state.cf.running) return;
+    const view = report.conflicts;
+    if (view.checked_at && !view.stale) return;
+    const key = report.updated_at + JSON.stringify(scopeDraft());
+    if (state.cf.autoKey === key) return;
+    state.cf.autoKey = key;
+    runConflicts(false);
+  }
+
+  async function conflictAction(id, kind, path, body) {
+    state.cf.busy[id] = kind;
+    state.cf.error = "";
+    redrawConflicts(false);
+    try {
+      const result = await api(`/conflicts/${id}/${path}`, { method: "POST", body });
+      if (result.items) applyView(result);
+    } catch (error) {
+      state.cf.error = error.message;
+    }
+    delete state.cf.busy[id];
+    if (kind === "apply") {
+      state.cf.autoKey = "";
+      load();  // the fix runs as a normal revision: poll until it is done, then the check re-runs itself
+    }
+    redrawConflicts(true);
+  }
+
+  async function setConflicts(enabled) {
+    try {
+      applyView(await api("/conflicts/toggle", { method: "PUT", body: { enabled } }));
+    } catch (error) {
+      state.cf.error = error.message;
+    }
+    state.cf.autoKey = "";
+    redrawConflicts(true);
+    autoCheckConflicts();
+  }
+
+  side.addEventListener("click", (event) => {
+    const button = event.target.closest("button, a[data-ref]");
+    if (!button || state.tab !== "conflicts") return;
+    const data = button.dataset;
+    if (data.ref !== undefined) {
+      event.preventDefault();
+      const ref = document.getElementById(button.getAttribute("href").slice(1));
+      ref?.scrollIntoView({ block: "center" });
+      ref?.classList.add("flash");
+      setTimeout(() => ref?.classList.remove("flash"), 1600);
+    } else if (data.cfToggle !== undefined) setConflicts(!conflictsOn());
+    else if (data.cfRun !== undefined) runConflicts(true);
+    else if (data.cfApply) conflictAction(data.cfApply, "apply", "apply");
+    else if (data.cfFind) conflictAction(data.cfFind, "find", "find-source");
+    else if (data.cfDismiss) conflictAction(data.cfDismiss, "dismiss", "dismiss", { dismissed: true });
+    else if (data.cfRestore) conflictAction(data.cfRestore, "dismiss", "dismiss", { dismissed: false });
+    else if (data.cfShowDismissed !== undefined) {
+      state.cf.showDismissed = !state.cf.showDismissed;
+      redrawConflicts(false);
+    }
+  });
+
+  side.addEventListener("change", (event) => {
+    const target = event.target;
+    if (state.tab !== "conflicts") return;
+    const scope = scopeDraft();
+    if (target.name === "cf-scope") {
+      scope.kind = target.value;
+      state.cf.error = "";
+      if (scope.kind === "topic") {
+        redrawConflicts(false);
+        side.querySelector("[data-cf-topic]")?.focus();
+        if (scope.topic.trim().length >= 3) runConflicts(false);
+      } else {
+        runConflicts(false);
+      }
+    } else if (target.dataset.cfSection !== undefined) {
+      scope.section_id = target.value;
+      runConflicts(false);
+    }
+  });
+  side.addEventListener("input", (event) => {
+    if (event.target.dataset.cfTopic !== undefined) scopeDraft().topic = event.target.value;
+  });
+  side.addEventListener("submit", (event) => {
+    if (!event.target.matches("[data-cf-topic-form]")) return;
+    event.preventDefault();
+    runConflicts(false);
+  });
+
+  // A highlighted sentence opens its conflict card.
+  function openConflict(id) {
+    $("#panel").classList.add("is-open");
+    if (state.tab !== "conflicts") {
+      state.tab = "conflicts";
+      document.querySelectorAll(".panel-tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === "conflicts"));
+      drawSide();
+    }
+    const card = side.querySelector(`[data-cf-card="${id}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+    side.querySelectorAll(".cf-card.on").forEach((el) => el.classList.remove("on"));
+    card.classList.add("on");
+    card.focus({ preventScroll: true });
+  }
+  sheet.addEventListener("click", (event) => {
+    const mark = event.target.closest(".cf-mark");
+    if (mark && !event.target.closest("a.cite")) openConflict(mark.dataset.cf);
+  });
+  sheet.addEventListener("keydown", (event) => {
+    const mark = event.target.closest(".cf-mark");
+    if (mark && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openConflict(mark.dataset.cf);
+    }
+  });
+
   // Activity = what each revision changed, then what each run cost.
   function activityHtml() {
     const report = state.report;
@@ -544,7 +922,8 @@
 
     const runs = report.runs;
     const sum = (key) => runs.reduce((total, run) => total + (run[key] || 0), 0);
-    const row = (run) => `<tr><td>${run.kind}</td><td>${run.seconds}s</td><td>${run.llm_calls}</td>
+    const kinds = { conflicts: "conflicts", conflict_search: "source search", conflict_fix: "conflict fix" };
+    const row = (run) => `<tr><td>${kinds[run.kind] || run.kind}</td><td>${run.seconds}s</td><td>${run.llm_calls}</td>
       <td>${run.input_tokens + run.output_tokens}</td><td>${run.search_calls ?? 0}</td><td>${run.pages_read ?? 0}</td></tr>`;
     const table = runs.length ? `<table class="runs"><thead><tr><th>Run</th><th>Time</th><th>LLM</th><th>Tokens</th><th>Search</th><th>Pages</th></tr></thead>
       <tbody>${runs.map(row).join("")}
