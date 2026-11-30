@@ -12,6 +12,19 @@
   const KIND = { finding: "Finding", trend: "Trend", consensus: "Consensus", change: "Change over time", disagreement: "Disagreement" };
   const TONES = ["positive", "neutral", "negative"];
 
+  // Where a score from -1 to +1 sits on a 0-100% axis, and a bar from the zero line to it.
+  function axis(value) {
+    return (Math.max(-1, Math.min(1, Number(value) || 0)) + 1) * 50;
+  }
+  function zeroBar(score, tone) {
+    const at = axis(score);
+    return `<b class="${tone}" style="left:${Math.min(50, at)}%;width:${Math.abs(at - 50)}%"></b>`;
+  }
+  function signed(score) {
+    const value = Number(score) || 0;
+    return (value > 0 ? "+" : value < 0 ? "\u2212" : "") + Math.abs(value).toFixed(2);
+  }
+
   function titles(report) {
     return Object.fromEntries(report.outline.map((item, i) => [item.id, `${i + 1}. ${item.title}`]));
   }
@@ -180,36 +193,92 @@
       return `<p class="hint" style="margin-bottom:12px">Sentiment across the sources, key insights, opportunities, risks and recommendations. Every point links back to the report sentences and sources it comes from.</p>
         <button class="btn primary" data-analyse ${running ? "disabled" : ""}>${running ? "Analysing…" : "Run analysis"}</button>`;
     }
-    const tones = Object.entries(a.sources || {});
-    const counts = Object.fromEntries(TONES.map((name) => [name, tones.filter(([, s]) => s.label === name).length]));
-    const total = tones.length || 1;
-    const filter = ui.toneFilter || "all";
-    const bar = `<div class="dist" role="img" aria-label="${TONES.map((n) => `${counts[n]} ${n}`).join(", ")} sources">${TONES.map((name) =>
-      counts[name] ? `<i class="d-${name}" style="flex:${counts[name]}" title="${counts[name]} ${name}"></i>` : "").join("")}</div>
-      <div class="dist-legend">${TONES.map((name) => `<span><i class="d-${name}"></i>${counts[name]} ${name}</span>`).join("")}<span class="hint">of ${tones.length} sources</span></div>`;
-    const chips = ["all", ...TONES].map((name) => `<button type="button" class="seg-chip ${filter === name ? "on" : ""}" data-tone-filter="${name}" aria-pressed="${filter === name}">${name === "all" ? "All" : name}</button>`).join("");
-    const shown = tones.filter(([, s]) => filter === "all" || s.label === filter);
-    const sourceRows = shown.map(([sid, s]) => `<div class="tone-row">
-        <div class="card-row" style="margin-top:0">${sourceLink(report, sid, h)}<span class="pill ${h.toneClass(s.label)}">${s.label} ${s.score > 0 ? "+" : ""}${s.score.toFixed(2)}</span></div>
-        ${s.evidence ? `<blockquote class="q">${h.esc(s.evidence)}</blockquote>` : ""}</div>`).join("") || '<p class="hint">No source with this tone.</p>';
     const t = titles(report);
-    const sectionRows = (a.sections || []).filter((row) => filter === "all" || row.label === filter).map((row) => `<div class="senti">
-        <div class="senti-head"><a class="senti-title" href="#sec-${row.id}">${h.esc(t[row.id] || row.id)}</a>
-          ${row.agrees === false ? '<span class="pill warn" title="The word-list score points the other way. Read this section yourself.">models disagree</span>' : ""}
-          <span class="pill ${h.toneClass(row.label)}">${row.label}</span></div>
-        ${h.scale(row.score, row.lexicon_score)}<span class="why">${h.esc(row.why)}</span></div>`).join("");
+    const names = Object.fromEntries(report.outline.map((item) => [item.id, item.title]));
+    const order = Object.fromEntries(report.outline.map((item, i) => [item.id, i + 1]));
+    const overall = a.overall;
+    const rows = a.sections || [];
+    const tones = Object.entries(a.sources || {}).filter(([sid]) => report.sources[sid]);
+    const tally = (list, label) => list.filter((row) => row.label === label).length;
+    const sourceTones = tones.map(([, tone]) => tone);
+    const agree = rows.filter((row) => row.agrees).length;
+
+    // Summary: three figures, then the reason in words.
+    const stat = (name, figure, note, tone = "") => `<div class="an-stat">
+        <span class="an-stat-name">${name}</span>
+        <span class="an-fig">${figure}</span>
+        <span class="an-stat-note ${tone}">${note}</span></div>`;
+    const summary = `<div class="an-card an-summary">
+        <div class="an-stats">
+          ${stat("Overall", signed(overall.score), overall.label, h.toneClass(overall.label))}
+          ${stat("Sections", `${tally(rows, "positive")}<small> of ${rows.length}</small>`, "positive")}
+          ${tones.length ? stat("Sources", `${tally(sourceTones, "positive")}<small> of ${tones.length}</small>`, "positive") : ""}
+        </div>
+        <p class="an-why">${h.esc(overall.why)}</p>
+      </div>`;
+
+    // One diverging bar per section, the word-list score as a tick, the overall score as a dashed line.
+    const chartRows = rows.map((row) => {
+      const tick = row.lexicon_score === undefined ? ""
+        : `<u style="left:${axis(row.lexicon_score)}%" title="Word-list score ${signed(row.lexicon_score)}"></u>`;
+      return `<a class="ch-row" href="#sec-${row.id}" title="${h.esc(t[row.id] || row.id)}: ${signed(row.score)}">
+          <span class="ch-n">${order[row.id] ?? ""}</span>
+          <span class="ch-plot">${zeroBar(row.score, h.toneClass(row.label))}${tick}<s style="left:${axis(overall.score)}%"></s></span>
+          <span class="ch-v">${signed(row.score)}</span></a>`;
+    }).join("");
+    const chart = `<div class="chart" role="img" aria-label="Sentiment score of each section, from -1 to +1">
+        ${chartRows}
+        <div class="ch-axis"><span></span><span class="ch-ticks"><i style="left:0">−1</i><i style="left:25%">−0.5</i><i style="left:50%">0</i><i style="left:75%">+0.5</i><i style="left:100%">+1</i></span><span></span></div>
+      </div>
+      <p class="an-legend"><span><i></i>LLM score</span><span><u></u>Word-list score</span><span><s></s>Overall</span></p>`;
+    const notes = rows.map((row) => `<li class="an-row">
+        <a class="an-title" href="#sec-${row.id}"><span class="an-n">${order[row.id] ?? ""}</span>${h.esc(names[row.id] || row.id)}</a>
+        <p class="an-why">${h.esc(row.why)}</p>
+        ${row.agrees === false ? '<p class="an-warn">The word-list score points the other way. Read this section yourself</p>' : ""}
+      </li>`).join("");
+
+    // Sources: the share of each tone, the least positive ones, then every source with the sentence behind its tone.
+    const shares = [["positive", "ok"], ["neutral", ""], ["negative", "bad"]]
+      .map(([label, tone]) => [label, tone, tally(sourceTones, label)]).filter(([, , n]) => n);
+    const critical = [...tones].sort((x, y) => x[1].score - y[1].score).slice(0, 3).map(([sid, tone]) => {
+      const source = report.sources[sid];
+      return `<li class="sl-row">
+          <span class="sl-n">${report.numbers[sid] ?? ""}</span>
+          <a class="sl-title" href="${h.esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${h.esc(h.plainTitle(source.title))}">${h.esc(h.plainTitle(source.title))}</a>
+          <span class="sl-v">${signed(tone.score)}</span>
+          <span class="sl-d">${h.esc(source.domain)}</span>
+          <span class="sl-bar">${zeroBar(tone.score, h.toneClass(tone.label))}</span></li>`;
+    }).join("");
+    const filter = ui.toneFilter || "all";
+    const chips = ["all", ...TONES].map((name) => `<button type="button" class="seg-chip ${filter === name ? "on" : ""}" data-tone-filter="${name}" aria-pressed="${filter === name}">${name === "all" ? "All" : name} <b>${name === "all" ? tones.length : tally(sourceTones, name)}</b></button>`).join("");
+    const sourceRows = tones.filter(([, s]) => filter === "all" || s.label === filter).map(([sid, s]) => `<div class="tone-row">
+        <div class="card-row" style="margin-top:0">${sourceLink(report, sid, h)}<span class="pill ${h.toneClass(s.label)}">${s.label} ${signed(s.score)}</span></div>
+        ${s.evidence ? `<blockquote class="q">${h.esc(s.evidence)}</blockquote>` : ""}</div>`).join("") || '<p class="hint">No source with this tone.</p>';
+    const sourceBlock = tones.length ? `
+      <h3>Tone across ${tones.length} sources</h3>
+      <div class="an-card an-pad">
+        <div class="share" role="img" aria-label="${shares.map(([l, , n]) => `${n} ${l}`).join(", ")}">${shares.map(([label, tone, n]) => `<b class="${tone}" style="flex:${n}" title="${n} ${label}"></b>`).join("")}</div>
+        <p class="an-legend share-legend">${shares.map(([label, tone, n]) => `<span><i class="${tone}"></i><em>${n}</em> ${label}</span>`).join("")}</p>
+        <p class="sl-head">Least positive, worth reading for the other side</p>
+        <ul class="sl">${critical}</ul>
+        <p class="sl-head">Each source, with the sentence behind its tone</p>
+        <div class="seg-chips" role="group" aria-label="Filter sources by sentiment">${chips}</div>
+        ${sourceRows}
+      </div>` : "";
+
     const group = (title, items, extra, cls) => !items || !items.length ? "" : `<h3 class="dot ${cls}">${title}</h3>` + items.map((item) => insightCard(report, item, extra(item), h)).join("");
     const disagreements = report.conflicts?.enabled ? report.conflicts.items.filter((i) => !i.dismissed) : [];
     return `${a.stale || report.analysis_stale ? `<p class="notice" style="margin:0 0 16px">The report changed after this analysis. <button class="btn small" data-analyse ${running ? "disabled" : ""}>${running ? "Analysing…" : "Run again"}</button></p>` : ""}
-      <h3>Sentiment across sources</h3>
-      <p class="hint" style="margin-bottom:8px">How each source talks about the topic, from its own words. A tone, not a fact.</p>
-      ${bar}
-      <div class="seg-chips" role="group" aria-label="Filter by sentiment">${chips}</div>
-      <div class="senti overall">
-        <div class="senti-head"><span class="senti-title">Whole report</span><span class="pill ${h.toneClass(a.overall.label)}">${a.overall.label}</span></div>
-        ${h.scale(a.overall.score)}<span class="why">${h.esc(a.overall.why)}</span></div>
-      ${sectionRows ? `<h3>By section</h3>${sectionRows}` : ""}
-      <h3>By source</h3>${sourceRows}
+      <p class="hint" style="margin-bottom:8px">Sentiment is how the sources talk about the topic, from their own words. A tone, not a fact.</p>
+      <h3>Overall sentiment</h3>
+      ${summary}
+      ${rows.length ? `<h3>Tone by section</h3>
+      <div class="an-card an-pad">
+        ${chart}
+        <p class="an-note">The word-list check agrees with the LLM on ${agree} of ${rows.length} sections</p>
+        <ul class="an-notes">${notes}</ul>
+      </div>` : ""}
+      ${sourceBlock}
       ${group("Key insights", a.takeaways, () => "", "")}
       ${disagreements.length ? `<h3 class="dot bad">Where sources disagree</h3>${disagreements.map((i) => `<div class="insight"><div class="ins-text">${h.esc(i.topic)}</div>
           <div class="card-row"><span class="pill">${i.resolution}</span><button type="button" class="linkish" data-open-conflict="${i.conflict_id}">Open ${i.label}</button></div></div>`).join("")}` : ""}

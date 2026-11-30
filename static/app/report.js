@@ -554,23 +554,6 @@
     return `${top}<h3>Sections and trust</h3>${rows}${log}`;
   }
 
-  function sourcesHtml() {
-    const report = state.report;
-    const tone = report.analysis ? report.analysis.sources : {};
-    const ids = Object.keys(report.numbers);
-    if (!ids.length) return '<p class="hint">Sources appear here once sections are written. Only pages that were actually fetched can be cited.</p>';
-    return ids.map((sid) => {
-      const source = report.sources[sid];
-      const used = report.outline.filter((item) => report.sections[item.id]?.source_ids.includes(sid)).map((item) => item.title);
-      return `<div class="card" data-source="${sid}">
-        <a class="card-title" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">[${report.numbers[sid]}] ${esc(source.title)}</a>
-        <div class="card-row"><span class="pill">${esc(source.domain)}</span>
-          <span class="pill">trust ${Math.round(source.trust * 100)}%</span>
-          ${tone[sid] ? `<span class="pill ${toneClass(tone[sid].label)}">${tone[sid].label}</span>` : ""}</div>
-        <div class="card-row">Used in ${esc(used.join(", "))}</div></div>`;
-    }).join("");
-  }
-
   function toneClass(label) {
     return { positive: "ok", negative: "bad" }[label] || "";
   }
@@ -588,39 +571,6 @@
     return `<div class="scale ${tone}" role="img" aria-label="Score ${signed(value)} on a scale from \u22121 to +1">
       <div class="scale-track"><i style="left:${left}%;width:${width}%"></i>${tick}</div>
       <span class="scale-val">${signed(value)}</span></div>`;
-  }
-
-  function analysisHtml() {
-    const report = state.report;
-    const analysis = report.analysis;
-    if (report.status !== "ready") return '<p class="hint">Analysis is available once the report is ready.</p>';
-    if (!analysis) {
-      return `<p class="hint" style="margin-bottom:12px">Sentiment for the topic, each section and each source, plus takeaways, opportunities, risks and next steps. Every point links back to the sections it came from.</p>
-        <button class="btn primary" data-analyse>Run analysis</button>`;
-    }
-    const titles = Object.fromEntries(report.outline.map((item, i) => [item.id, `${i + 1}. ${item.title}`]));
-    const kinds = { "Opportunities": "ok", "Risks": "bad", "Next steps": "next" };
-    const group = (name, items) => !items.length ? "" : `<h3 class="dot ${kinds[name] || ""}">${name}</h3>` + items.map((insight) =>
-      `<div class="insight">${esc(insight.text)}<div class="card-row">
-        ${insight.sections.map((sid) => `<a class="pill" href="#sec-${sid}" style="text-decoration:none">${esc(titles[sid] || sid)}</a>`).join("")}
-        ${insight.sources.map((n) => `<span class="cite">${citeLabel(n)}</span>`).join("")}</div></div>`).join("");
-
-    return `${report.analysis_stale ? `<p class="notice" style="margin:0 0 16px">The report changed after this analysis. <button class="btn small" data-analyse>Run again</button></p>` : ""}
-      <h3>Overall sentiment</h3>
-      <div class="senti overall">
-        <div class="senti-head"><span class="senti-title">Whole report</span><span class="pill ${toneClass(analysis.overall.label)}">${analysis.overall.label}</span></div>
-        ${scale(analysis.overall.score)}
-        <div class="scale-axis" aria-hidden="true"><span>Negative</span><span>Neutral</span><span>Positive</span></div>
-        <span class="why">${esc(analysis.overall.why)}</span></div>
-      <h3>By section</h3>
-      ${analysis.sections.map((row) => `<div class="senti">
-        <div class="senti-head"><a class="senti-title" href="#sec-${row.id}">${esc(titles[row.id] || row.id)}</a>
-          ${row.agrees ? "" : '<span class="pill warn" title="The word-list score points the other way. Read this section yourself.">models disagree</span>'}
-          <span class="pill ${toneClass(row.label)}">${row.label}</span></div>
-        ${scale(row.score, row.lexicon_score)}<span class="why">${esc(row.why)}</span></div>`).join("")}
-      <p class="hint" style="margin-top:10px">Bar: LLM reading, from \u22121 to +1. Tick: word-list score, a free second opinion.</p>
-      ${group("Key takeaways", analysis.takeaways)}${group("Opportunities", analysis.opportunities)}
-      ${group("Risks", analysis.risks)}${group("Next steps", analysis.next_steps)}`;
   }
 
   // ---------------------------------------------------------------- conflicts between sources
