@@ -272,7 +272,7 @@ CASES: list[Case] = [
         expected=[Expect("RESOLVED", winner="autonomy.work")],
     ),
     Case(
-        name="judge_vetoes_unrelated_pair",
+        name="cell_vs_pack_prices_are_definitional",
         sections=[("Batteries", [
             Sentence("Battery pack prices were USD 115 per kWh.", ["u1"],
                      [Claim("u1", "USD 115 per kWh", "battery packs", "price", "USD 115", "2024")]),
@@ -284,8 +284,28 @@ CASES: list[Case] = [
                          "2024-12-10"),
             "u2": Source("iea.org", ["Average cell prices were USD 78 per kWh in 2024."], "2025-03-01"),
         },
+        expected=[Expect("RECONCILED")],
+        judge={"conflict": False, "scope_difference": True},  # packs and cells: same word, different things
+    ),
+    Case(
+        name="judge_vetoes_unrelated_pair",
+        sections=[("Running costs", [
+            Sentence("Battery packs cost USD 115 per kWh of capacity.", ["v1"],
+                     [Claim("v1", "packs cost USD 115 per kWh of capacity", "battery packs", "price", "USD 115",
+                            "2024")]),
+            # the extractor mislabels an electricity tariff as a pack price; the judge must not call it a conflict
+            Sentence("Charging at home costs USD 0.16 per kWh.", ["v2"],
+                     [Claim("v2", "electricity averaged USD 0.16 per kWh", "battery packs", "price", "USD 0.16",
+                            "2024")]),
+        ])],
+        sources={
+            "v1": Source("about.bnef.com", ["In 2024 packs cost USD 115 per kWh of capacity on average."],
+                         "2024-12-10"),
+            "v2": Source("eia.gov", ["Residential electricity averaged USD 0.16 per kWh across the country in 2024."],
+                         "2025-02-01"),
+        },
         expected=[],
-        judge={"conflict": False},  # packs and cells are different products: the judge says they are unrelated
+        judge={"conflict": False},
     ),
 ]
 

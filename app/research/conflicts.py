@@ -89,7 +89,9 @@ CLASSIFY_PROMPT = (
     "- conflict: true if the positions cannot all be true at once: the same thing, for the same period and "
     "scope, with a different value, date, direction or answer. Rounding is not a conflict.\n"
     "- scope_difference: true if they differ only because they cover a different period, place, population, "
-    "segment or definition, or one is a forecast and the other an actual figure. Both can then be true.\n"
+    "segment or definition, or one is a forecast and the other an actual figure. Both can then be true. "
+    "Only count a scope the quotes state clearly; a vague or anecdotal one (\"everywhere I know\") is not a "
+    "different scope.\n"
     "- type: NUMERIC (figures differ), FACTUAL (facts differ), TEMPORAL (dates or timing differ), "
     "DEFINITIONAL (different definitions or scopes), OPINION (judgements or predictions differ)\n"
     "- topic: what the positions disagree about, at most 8 words\n"
@@ -221,8 +223,9 @@ def agrees(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 
 def comparable(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Same period and scope (or not stated), so a different value is a real contradiction."""
-    return not periods_differ(a["period"], b["period"]) and not periods_differ(a["scope"], b["scope"])
+    """Same period (or not stated), so a different value may be a real contradiction. Only periods are decided
+    here: they normalise reliably. Free-text scopes ("UK firms", "places I know") go to the judge, which sees them."""
+    return not periods_differ(a["period"], b["period"])
 
 
 def split_positions(claims: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
