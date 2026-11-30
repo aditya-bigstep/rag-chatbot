@@ -37,14 +37,19 @@ def main() -> None:
         got = ",".join(i["resolution"] for i in items) or "-"
         dropped = stats.get("rejected_quotes", 0) + stats.get("rejected_values", 0)
         mark = "" if want == got else "  <-- differs"
-        print(f"{case.name:38} {want:12} {got:12} {stats.get('claims', 0):6}  {dropped:7}  "
-              f"{time.time() - started:7.1f}{mark}")
+        print(
+            f"{case.name:38} {want:12} {got:12} {stats.get('claims', 0):6}  {dropped:7}  "
+            f"{time.time() - started:7.1f}{mark}"
+        )
     scores = score_cases(results)
     print()
-    print(f"precision {scores['precision']:.2f}   recall {scores['recall']:.2f}   "
-          f"({scores['correct']} correct of {scores['detected']} found, {scores['expected']} expected)")
-    print(f"detection precision {scores['detection_precision']:.2f}   "
-          f"detection recall {scores['detection_recall']:.2f}")
+    print(
+        f"precision {scores['precision']:.2f}   recall {scores['recall']:.2f}   "
+        f"({scores['correct']} correct of {scores['detected']} found, {scores['expected']} expected)"
+    )
+    print(
+        f"detection precision {scores['detection_precision']:.2f}   detection recall {scores['detection_recall']:.2f}"
+    )
 
 
 if __name__ == "__main__":

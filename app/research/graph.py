@@ -168,8 +168,15 @@ class ResearchGraph:
 
         def write(item: dict[str, Any]) -> dict[str, Any]:
             instruction = edits.get(item["id"], {}).get("instruction", "")
-            return self.synthesis.write(state["report_id"], state["topic"], item, state["outline"], sections,
-                                        state.get("sources", {}), instruction)
+            return self.synthesis.write(
+                state["report_id"],
+                state["topic"],
+                item,
+                state["outline"],
+                sections,
+                state.get("sources", {}),
+                instruction,
+            )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             written = list(pool.map(write, items))
@@ -231,8 +238,10 @@ class ResearchGraph:
             if not verdict.allowed:
                 return {"todo": [], "note": verdict.reply}
             emit(state["report_id"], "plan", "Working out which sections to change")
-            listing = "\n".join(f"{item['id']} | {n}. {item['title']}" + (" (summary)" if is_synthesis(item) else "")
-                                for n, item in enumerate(state["outline"], 1))
+            listing = "\n".join(
+                f"{item['id']} | {n}. {item['title']}" + (" (summary)" if is_synthesis(item) else "")
+                for n, item in enumerate(state["outline"], 1)
+            )
             request = f"Report topic: {state['topic']}\nSections:\n{listing}\n\nRequest: {text}"
             plan = ask_json(self.deps.fast_llm, EDIT_PROMPT, request, EditPlan)
 

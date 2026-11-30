@@ -90,10 +90,22 @@ def test_recency_and_data_owner() -> None:
 
 def test_official_first_hand_beats_second_hand_blog() -> None:
     today = date(2026, 11, 30)
-    official = score_position({"domain": "ons.gov.uk", "published": "2026-01-01"}, "35% of firms adopted AI",
-                              ["Our survey of 8,000 respondents"], [], [], today)
-    blog = score_position({"domain": "x.blogspot.com", "published": "2026-01-01"},
-                          "according to a survey, 60% of firms adopted AI", [], [], [], today)
+    official = score_position(
+        {"domain": "ons.gov.uk", "published": "2026-01-01"},
+        "35% of firms adopted AI",
+        ["Our survey of 8,000 respondents"],
+        [],
+        [],
+        today,
+    )
+    blog = score_position(
+        {"domain": "x.blogspot.com", "published": "2026-01-01"},
+        "according to a survey, 60% of firms adopted AI",
+        [],
+        [],
+        [],
+        today,
+    )
     assert official["primary"] and not blog["primary"]
     assert official["total"] - blog["total"] >= 0.15
     assert set(WEIGHTS) <= set(official)
@@ -142,8 +154,11 @@ def test_a_claim_without_a_comparable_value_takes_no_side() -> None:
     def claim(source: str, value: str, stance: str = "") -> dict[str, Any]:
         return {"source_id": source, "value": value, "stance": stance, "period": "2025", "quote": value}
 
-    group = [claim("a", "USD 2.65 billion"), claim("b", "USD 2.95 billion"),
-             claim("b", "substantial market growth beyond 2025", "up")]
+    group = [
+        claim("a", "USD 2.65 billion"),
+        claim("b", "USD 2.95 billion"),
+        claim("b", "substantial market growth beyond 2025", "up"),
+    ]
     candidate = candidate_for(group)
     assert candidate is not None
     sides = [[c["value"] for c in side] for side in candidate["positions"]]
@@ -157,11 +172,21 @@ def test_two_wordings_without_figures_are_not_reported_as_reconciled() -> None:
     def side(source: str, value: str) -> dict[str, Any]:
         claim = {"value": value, "stance": "", "entity": "productivity", "metric": "variation", "period": ""}
         trust = {"total": 0.5, "primary": False}
-        return {"claim_id": source, "source_id": source, "value": value, "period": "", "_claims": [claim],
-                "trust": trust, "sentences": []}
+        return {
+            "claim_id": source,
+            "source_id": source,
+            "value": value,
+            "period": "",
+            "_claims": [claim],
+            "trust": trust,
+            "sentences": [],
+        }
 
-    candidate = {"kind": "conflict", "sections": ["s1"],
-                 "sides": [side("a", "varies enormously"), side("b", "varies significantly")]}
+    candidate = {
+        "kind": "conflict",
+        "sections": ["s1"],
+        "sides": [side("a", "varies enormously"), side("b", "varies significantly")],
+    }
     assert settle(candidate, GroupVerdict(group=0, type="DEFINITIONAL", scope_difference=True)) is None
 
 
@@ -177,14 +202,20 @@ def test_every_quote_is_verbatim_from_the_stored_source() -> None:
         items, _, _ = run_case(case)
         for item in items:
             for side in item["positions"]:
-                passages = [p["text"] for s in report["sections"].values() for p in s["evidence"]
-                            if p["source_id"] == side["source_id"]]
+                passages = [
+                    p["text"]
+                    for s in report["sections"].values()
+                    for p in s["evidence"]
+                    if p["source_id"] == side["source_id"]
+                ]
                 assert verbatim(side["quote"], passages)
 
 
 def test_wording_with_an_invented_or_averaged_number_is_not_used() -> None:
-    case = replace(CASE["official_report_vs_blog"],
-                   judge={"resolved_wording": "Around 47.5% of UK firms adopted AI in 2024, on average."})
+    case = replace(
+        CASE["official_report_vs_blog"],
+        judge={"resolved_wording": "Around 47.5% of UK firms adopted AI in 2024, on average."},
+    )
     [item], _, _ = run_case(case)
     assert "47.5" not in item["report_wording"]
     assert item["report_wording"] == "The ONS found that 35% of UK firms had adopted AI in 2024."
@@ -235,10 +266,22 @@ def _service(tmp_path: Path, llm: Any, search: Any = None, fetch: Any = None, ve
     from app.vectordb.chunking import get_chunker
     from tests.test_research import ChunkStore
 
-    settings: Settings = replace(load_settings(), data_dir=tmp_path, research_verify=verify, research_max_llm_calls=40,
-                                 research_synthesis=False, research_auto_analysis=False)
-    deps = Deps(llm=llm, fast_llm=llm, search=search or (lambda q, n: []), fetch=fetch or (lambda u: None),
-                embedder=HashEmbedder(), settings=settings)
+    settings: Settings = replace(
+        load_settings(),
+        data_dir=tmp_path,
+        research_verify=verify,
+        research_max_llm_calls=40,
+        research_synthesis=False,
+        research_auto_analysis=False,
+    )
+    deps = Deps(
+        llm=llm,
+        fast_llm=llm,
+        search=search or (lambda q, n: []),
+        fetch=fetch or (lambda u: None),
+        embedder=HashEmbedder(),
+        settings=settings,
+    )
     return ResearchService(settings, deps, MemorySaver(), get_chunker("recursive", 800, 100), ChunkStore())
 
 
@@ -255,8 +298,9 @@ class ChatModel(BaseChatModel):
     def calls(self) -> list[str]:
         return self.script.calls  # type: ignore[no-any-return]
 
-    def _generate(self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None,
-                  **kwargs: Any) -> ChatResult:
+    def _generate(
+        self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
+    ) -> ChatResult:
         reply = self.script.invoke(messages)
         usage = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=reply.content, usage_metadata=usage))])
@@ -332,10 +376,17 @@ def test_dismiss_survives_a_rerun(seeded: Any) -> None:
 
 def test_find_primary_source_only_suggests_and_quotes_the_page(seeded: Any) -> None:
     service, _, report_id = seeded
-    pages = {"https://www.ons.gov.uk/ai": {"url": "https://www.ons.gov.uk/ai", "title": "ONS",
-                                            "text": "Business survey. In 2024, 35% of UK firms used AI. Other text."}}
-    service.deps.search = lambda q, n: [{"url": "https://spam.blogspot.com/a", "title": "Blog"},
-                                        {"url": "https://www.ons.gov.uk/ai", "title": "ONS"}]
+    pages = {
+        "https://www.ons.gov.uk/ai": {
+            "url": "https://www.ons.gov.uk/ai",
+            "title": "ONS",
+            "text": "Business survey. In 2024, 35% of UK firms used AI. Other text.",
+        }
+    }
+    service.deps.search = lambda q, n: [
+        {"url": "https://spam.blogspot.com/a", "title": "Blog"},
+        {"url": "https://www.ons.gov.uk/ai", "title": "ONS"},
+    ]
     service.deps.fetch = lambda url: pages.get(url)
     service.set_conflicts_enabled(report_id, True)
     [item] = service.run_conflicts(report_id, {"kind": "all"})["items"]
@@ -352,8 +403,12 @@ def test_find_primary_source_only_suggests_and_quotes_the_page(seeded: Any) -> N
 # ------------------------------------------------------------------------------------------------ apply (real graph)
 OFFICIAL = CASE["official_report_vs_blog"]
 PAGES = {
-    f"https://{src.domain}/page": {"url": f"https://{src.domain}/page", "title": src.title or src.domain,
-                                   "text": "\n".join(src.passages * 2), "published": src.published}
+    f"https://{src.domain}/page": {
+        "url": f"https://{src.domain}/page",
+        "title": src.title or src.domain,
+        "text": "\n".join(src.passages * 2),
+        "published": src.published,
+    }
     for src in OFFICIAL.sources.values()
 }
 SENTENCES = [s.text for s in OFFICIAL.sections[0][1]]
@@ -444,8 +499,14 @@ def test_conflict_endpoints(api: Any) -> None:
     assert client.put(base + "/toggle", json={"enabled": True}).json()["enabled"] is True
     assert client.get(base).json()["enabled"] is True  # persisted: survives a page refresh
     view = client.post(base + "/run", json={"scope": "all"}).json()
-    assert view["summary"] == {"total": 1, "dismissed": 0, "RESOLVED": 1, "RECONCILED": 0, "UNRESOLVED": 0,
-                               "ESCALATE": 0}
+    assert view["summary"] == {
+        "total": 1,
+        "dismissed": 0,
+        "RESOLVED": 1,
+        "RECONCILED": 0,
+        "UNRESOLVED": 0,
+        "ESCALATE": 0,
+    }
     conflict_id = view["items"][0]["conflict_id"]
     assert client.post(base + "/run", json={"scope": "section"}).status_code == 409  # no section picked
     assert client.post(base + "/run", json={"scope": "topic", "topic": "AI"}).status_code == 422  # no topic scope

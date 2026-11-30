@@ -300,8 +300,15 @@ class SectionWorker:
             "version": previous.get("version", 0) + (1 if applied else 0),
             "previous_text": previous.get("text", ""),
             "updated_at": utc_now(),
-            "stats": {"search_calls": 0, "pages": 0, "llm_calls": 0, "seconds": 0.0, "dropped": 0, "attempts": 0,
-                      "patched": applied},
+            "stats": {
+                "search_calls": 0,
+                "pages": 0,
+                "llm_calls": 0,
+                "seconds": 0.0,
+                "dropped": 0,
+                "attempts": 0,
+                "patched": applied,
+            },
         }
         emit(state["report_id"], "done", f"Finished: {item['title']}", section=item["id"])
         return {"section": section, "sources": {sid: sources[sid] for sid in used}}

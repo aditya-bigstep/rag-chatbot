@@ -80,15 +80,26 @@ def grounding(report: dict[str, Any], insight: dict[str, Any]) -> dict[str, Any]
     for section_id in insight["sections"]:
         for index, claim in enumerate(report["sections"][section_id]["claims"]):
             if wanted & set(claim["source_ids"]):
-                rows.append({"section_id": section_id, "claim_index": index, "text": claim["text"],
-                             "sources": [numbers[s] for s in claim["source_ids"] if s in numbers]})
+                rows.append(
+                    {
+                        "section_id": section_id,
+                        "claim_index": index,
+                        "text": claim["text"],
+                        "sources": [numbers[s] for s in claim["source_ids"] if s in numbers],
+                    }
+                )
     origins = {owner_key(report["sources"][sid]["domain"]) for sid in wanted if sid in report["sources"]}
-    checked = {(r["section_id"], r["claim_index"]): r["status"]
-               for r in (report.get("verification") or {}).get("results", [])}
+    checked = {
+        (r["section_id"], r["claim_index"]): r["status"] for r in (report.get("verification") or {}).get("results", [])
+    }
     disputed = any(checked.get((r["section_id"], r["claim_index"])) == "contradicted" for r in rows)
     level = "high" if len(origins) >= 3 else "medium" if len(origins) == 2 else "low"
-    return {"evidence": rows[:3], "origins": len(origins), "confidence": "low" if disputed else level,
-            "disputed": disputed}
+    return {
+        "evidence": rows[:3],
+        "origins": len(origins),
+        "confidence": "low" if disputed else level,
+        "disputed": disputed,
+    }
 
 
 class AnalysisGraph:
@@ -111,8 +122,12 @@ class AnalysisGraph:
             counts = {name: sum(label_for(v) == name for v, _ in rated) for name in ("positive", "neutral", "negative")}
             lean = [r for r in rated if label_for(r[0]) == label_for(score)] or rated
             evidence = max(lean, key=lambda r: abs(r[0]))[1][:300] if lean else ""
-            sources[sid] = {"score": round(score, 2), "label": label_for(score), "evidence": evidence,
-                            "sentences": counts}
+            sources[sid] = {
+                "score": round(score, 2),
+                "label": label_for(score),
+                "evidence": evidence,
+                "sentences": counts,
+            }
         sections = {
             sid: round(_vader.polarity_scores(section["text"])["compound"], 2)
             for sid, section in report["sections"].items()

@@ -43,9 +43,10 @@ def _derived_sections(report: dict[str, Any], numbers: dict[str, int]) -> list[s
         lines += ["## Conflicting Information", ""]
         for item in live:
             sides = "; ".join(
-                f"{p['domain']}: {p['value'] or 'see quote'}" + (f" {marks([numbers[p['source_id']]])}"
-                                                                 if p["source_id"] in numbers else "")
-                for p in item["positions"])
+                f"{p['domain']}: {p['value'] or 'see quote'}"
+                + (f" {marks([numbers[p['source_id']]])}" if p["source_id"] in numbers else "")
+                for p in item["positions"]
+            )
             lines.append(f"- **{item['topic']}** ({item['resolution'].lower()}): {sides}. {item['rationale']}")
         lines.append("")
     analysis = report.get("analysis") or {}
@@ -94,8 +95,10 @@ def report_markdown(report: dict[str, Any]) -> str:
     lines += ["## References", ""]
     for sid, number in numbers.items():
         source = report["sources"][sid]
-        dates = [f"published {source['published']}" if source.get("published") else "",
-                 f"retrieved {source['fetched_at'][:10]}" if source.get("fetched_at") else ""]
+        dates = [
+            f"published {source['published']}" if source.get("published") else "",
+            f"retrieved {source['fetched_at'][:10]}" if source.get("fetched_at") else "",
+        ]
         extra = ", ".join(d for d in dates if d)
         where = f"{source['domain']}, {extra}" if extra else source["domain"]
         lines.append(f"{number}. [{source['title']}]({source['url']}) ({where})")

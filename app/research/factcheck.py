@@ -77,13 +77,13 @@ def excerpt(passage: str, claim: str, width: int = 320) -> str:
     words = {w for w in re.findall(r"[a-z0-9]+", claim.lower()) if len(w) > 3}
     best, best_score = 0, -1
     for start in range(0, len(passage) - width + 1, 40):
-        window = passage[start: start + width].lower()
+        window = passage[start : start + width].lower()
         score = sum(w in window for w in words)
         if score > best_score:
             best, best_score = start, score
     start = passage.rfind(" ", 0, best) + 1 if best else 0
     end = passage.find(" ", start + width)
-    return passage[start: end if end != -1 else len(passage)].strip()
+    return passage[start : end if end != -1 else len(passage)].strip()
 
 
 JUDGE_WIDTH = 700  # the judge reads this much of each passage; the UI shows the shorter excerpt
@@ -108,8 +108,14 @@ def origins(supporting: list[dict[str, Any]], sources: dict[str, dict[str, Any]]
     groups: list[list[int]] = []
     for i, sid in enumerate(ids):
         key = owner_key(sources.get(sid, {}).get("domain", sid))
-        home = next((g for g in groups if any(
-            owner_key(sources.get(ids[j], {}).get("domain", ids[j])) == key or sims[i, j] >= COPY for j in g)), None)
+        home = next(
+            (
+                g
+                for g in groups
+                if any(owner_key(sources.get(ids[j], {}).get("domain", ids[j])) == key or sims[i, j] >= COPY for j in g)
+            ),
+            None,
+        )
         if home is None:
             groups.append([i])
         else:
@@ -163,19 +169,33 @@ class FactCheckGraph:
         """For every claim, the passages most like it from any source (its own citations always included)."""
         report = state["report"]
         passages = self._passages(report)
-        rows = [(item["id"], i, claim) for item in report["outline"]
-                for i, claim in enumerate(report["sections"].get(item["id"], {}).get("claims", []))]
+        rows = [
+            (item["id"], i, claim)
+            for item in report["outline"]
+            for i, claim in enumerate(report["sections"].get(item["id"], {}).get("claims", []))
+        ]
         sims = self._similarities([claim["text"] for _, _, claim in rows], [p["text"] for p in passages])
         cache = state.get("cache") or {}
         claims, pending = [], []
         for row, (sid, index, claim) in enumerate(rows):
             chosen = self._pick(claim, passages, sims[row]) if passages else []
-            evidence = [{**passages[j], "excerpt": excerpt(passages[j]["text"], claim["text"]),
-                         "window": excerpt(passages[j]["text"], claim["text"], JUDGE_WIDTH)} for j in chosen]
-            entry: dict[str, Any] = {"section_id": sid, "claim_index": index, "text": claim["text"],
-                                     "cited": claim["source_ids"], "evidence": evidence,
-                                     "accepted": claim.get("status") == "supported",  # by the write-time check
-                                     "key": claim_key(claim, evidence)}
+            evidence = [
+                {
+                    **passages[j],
+                    "excerpt": excerpt(passages[j]["text"], claim["text"]),
+                    "window": excerpt(passages[j]["text"], claim["text"], JUDGE_WIDTH),
+                }
+                for j in chosen
+            ]
+            entry: dict[str, Any] = {
+                "section_id": sid,
+                "claim_index": index,
+                "text": claim["text"],
+                "cited": claim["source_ids"],
+                "evidence": evidence,
+                "accepted": claim.get("status") == "supported",  # by the write-time check
+                "key": claim_key(claim, evidence),
+            }
             if entry["key"] in cache:
                 entry["judged"] = cache[entry["key"]]
             elif evidence:
@@ -190,7 +210,7 @@ class FactCheckGraph:
         verdicts: dict[str, list[dict[str, Any]]] = {}
         pending = state.get("pending") or []
         for start in range(0, len(pending), BATCH):
-            batch = pending[start: start + BATCH]
+            batch = pending[start : start + BATCH]
             blocks = []
             for n, entry in enumerate(batch):
                 lines = [f"CLAIM {n}: {entry['text']}"]
@@ -202,8 +222,12 @@ class FactCheckGraph:
             found = {(v.claim, v.evidence): v.verdict for v in reply.verdicts}
             for n, entry in enumerate(batch):
                 verdicts[entry["key"]] = [
-                    {"source_id": e["source_id"], "excerpt": e["excerpt"], "text": e["text"],
-                     "verdict": found.get((n, m), "unrelated")}
+                    {
+                        "source_id": e["source_id"],
+                        "excerpt": e["excerpt"],
+                        "text": e["text"],
+                        "verdict": found.get((n, m), "unrelated"),
+                    }
                     for m, e in enumerate(entry["evidence"])
                 ]
         claims = [{**c, "judged": verdicts.get(c["key"], c.get("judged", []))} for c in state["claims"]]
@@ -218,8 +242,11 @@ class FactCheckGraph:
             # The write-time check accepted this sentence from its cited source. If this judge now says that same
             # source contradicts it, the two checks disagree: that is a reason to look, not proof of a
             # contradiction. A contradiction from ANOTHER source always counts.
-            disagree = [e for e in judged if e["verdict"] == "contradicts" and claim.get("accepted")
-                        and e["source_id"] in claim["cited"]]
+            disagree = [
+                e
+                for e in judged
+                if e["verdict"] == "contradicts" and claim.get("accepted") and e["source_id"] in claim["cited"]
+            ]
             judged = [{**e, "verdict": "partly", "checks_disagree": True} if e in disagree else e for e in judged]
             supporting = [e for e in judged if e["verdict"] == "supports"]
             partly = [e for e in judged if e["verdict"] == "partly"]
@@ -233,20 +260,29 @@ class FactCheckGraph:
             else:
                 status = "unverified"
             groups = origins(supporting or partly, report["sources"], self.deps.embedder)
-            results.append({
-                "section_id": claim["section_id"],
-                "claim_index": claim["claim_index"],
-                "text": claim["text"],
-                "status": status,
-                "cited": claim["cited"],
-                "evidence": [{"source_id": e["source_id"], "excerpt": e["excerpt"], "verdict": e["verdict"],
-                              "checks_disagree": e.get("checks_disagree", False)}
-                             for e in judged if e["verdict"] != "unrelated"],
-                "origins": len(groups),
-                "origin_groups": groups,
-                # several pages, one origin: repetition, not independent confirmation
-                "repeated": len({e["source_id"] for e in supporting}) > len(groups) >= 1,
-            })
+            results.append(
+                {
+                    "section_id": claim["section_id"],
+                    "claim_index": claim["claim_index"],
+                    "text": claim["text"],
+                    "status": status,
+                    "cited": claim["cited"],
+                    "evidence": [
+                        {
+                            "source_id": e["source_id"],
+                            "excerpt": e["excerpt"],
+                            "verdict": e["verdict"],
+                            "checks_disagree": e.get("checks_disagree", False),
+                        }
+                        for e in judged
+                        if e["verdict"] != "unrelated"
+                    ],
+                    "origins": len(groups),
+                    "origin_groups": groups,
+                    # several pages, one origin: repetition, not independent confirmation
+                    "repeated": len({e["source_id"] for e in supporting}) > len(groups) >= 1,
+                }
+            )
         summary = {name: sum(r["status"] == name for r in results) for name in STATUSES}
         return {"results": results, "cache": cache, "stats": {**state.get("stats", {}), **summary}}
 
@@ -267,8 +303,11 @@ def verification_view(report: dict[str, Any]) -> dict[str, Any] | None:
     stored = report.get("verification")
     if not stored:
         return None
-    current = {(i["id"], n, c["text"]) for i in report["outline"]
-               for n, c in enumerate(report["sections"].get(i["id"], {}).get("claims", []))}
+    current = {
+        (i["id"], n, c["text"])
+        for i in report["outline"]
+        for n, c in enumerate(report["sections"].get(i["id"], {}).get("claims", []))
+    }
     checked = {(r["section_id"], r["claim_index"], r["text"]) for r in stored["results"]}
     return {
         "checked_at": stored["checked_at"],

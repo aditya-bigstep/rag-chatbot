@@ -32,14 +32,22 @@ from evals.conflict_cases import Case, Sentence, Source, build_report
 from tests.fakes import HashEmbedder
 
 FACT_A = "Electric scooter sales in the region reached two million units during the last financial year according to dealers."  # noqa: E501
-FACT_B = "Battery swapping stations expanded quickly across large cities which reduced charging time for delivery riders."  # noqa: E501
+FACT_B = (
+    "Battery swapping stations expanded quickly across large cities which reduced charging time for delivery riders."  # noqa: E501
+)
 PAGES = {
-    "https://www.ons.gov.uk/scooters": {"url": "https://www.ons.gov.uk/scooters", "title": "Scooter sales &amp; trends",
-                                        "text": f"{FACT_A}\nSales grew well and buyers were happy with the range.",
-                                        "published": "2026-03-01"},
-    "https://citynews.example.com/batteries": {"url": "https://citynews.example.com/batteries", "title": "Batteries",
-                                               "text": f"{FACT_B}\nRiders complained about long queues and poor "
-                                                       "maintenance at some stations.", "published": ""},
+    "https://www.ons.gov.uk/scooters": {
+        "url": "https://www.ons.gov.uk/scooters",
+        "title": "Scooter sales &amp; trends",
+        "text": f"{FACT_A}\nSales grew well and buyers were happy with the range.",
+        "published": "2026-03-01",
+    },
+    "https://citynews.example.com/batteries": {
+        "url": "https://citynews.example.com/batteries",
+        "title": "Batteries",
+        "text": f"{FACT_B}\nRiders complained about long queues and poor maintenance at some stations.",
+        "published": "",
+    },
 }
 UNSUPPORTED = "Unicorns built every scooter by hand in a secret mountain factory"
 
@@ -58,9 +66,12 @@ class PipelineLLM:
         system, user = str(messages[0].content), str(messages[-1].content)
         self.prompts.append(system)
         handlers = (
-            ("plan research reports", self.plan), ("write one section", self.write),
-            ("check research claims", self.check), ("already checked against their sources", self.synthesis),
-            ("check statements from a research report", self.factcheck), ("analyse a research report", self.analyse),
+            ("plan research reports", self.plan),
+            ("write one section", self.write),
+            ("check research claims", self.check),
+            ("already checked against their sources", self.synthesis),
+            ("check statements from a research report", self.factcheck),
+            ("analyse a research report", self.analyse),
         )
         for marker, handler in handlers:
             if marker in system:
@@ -69,8 +80,10 @@ class PipelineLLM:
 
     @staticmethod
     def plan(system: str, user: str) -> str:
-        plan = [{"title": t, "questions": [f"What about {t}?"], "queries": [t]}
-                for t in ("Introduction and background", "Charging")]
+        plan = [
+            {"title": t, "questions": [f"What about {t}?"], "queries": [t]}
+            for t in ("Introduction and background", "Charging")
+        ]
         return json.dumps({"sections": plan})
 
     @staticmethod
@@ -120,16 +133,32 @@ def default_analysis(ids: list[str]) -> dict[str, Any]:
     return {
         "overall": {"id": "overall", "label": "positive", "score": 0.4, "why": "Sales grew."},
         "sections": [{"id": first, "label": "positive", "score": 0.5, "why": "Sales grew."}],
-        "takeaways": [{"text": "Scooter sales reached two million units.", "kind": "finding", "sections": [first],
-                       "sources": [1]},
-                      {"text": "A guess with no source.", "kind": "trend", "sections": [first], "sources": []}],
-        "opportunities": [{"text": "Fleet charging", "detail": "Shorter charging stops.", "sections": [second],
-                           "sources": [2]}],
-        "risks": [{"text": "Station queues", "detail": "Riders lose time.", "sections": [second], "sources": [2]},
-                  {"text": "Made up", "detail": "", "sections": ["nope"], "sources": [1]}],
-        "recommendations": [{"text": "Add swapping stations near depots", "why": "Swapping cut charging time.",
-                             "detail": "Less downtime.", "limits": "Needs station upkeep.", "sections": [second],
-                             "sources": [2, 99]}],
+        "takeaways": [
+            {
+                "text": "Scooter sales reached two million units.",
+                "kind": "finding",
+                "sections": [first],
+                "sources": [1],
+            },
+            {"text": "A guess with no source.", "kind": "trend", "sections": [first], "sources": []},
+        ],
+        "opportunities": [
+            {"text": "Fleet charging", "detail": "Shorter charging stops.", "sections": [second], "sources": [2]}
+        ],
+        "risks": [
+            {"text": "Station queues", "detail": "Riders lose time.", "sections": [second], "sources": [2]},
+            {"text": "Made up", "detail": "", "sections": ["nope"], "sources": [1]},
+        ],
+        "recommendations": [
+            {
+                "text": "Add swapping stations near depots",
+                "why": "Swapping cut charging time.",
+                "detail": "Less downtime.",
+                "limits": "Needs station upkeep.",
+                "sections": [second],
+                "sources": [2, 99],
+            }
+        ],
     }
 
 
@@ -137,11 +166,18 @@ def make_service(tmp_path: Path, llm: Any, synthesis: bool = True, auto: bool = 
     from app.vectordb.chunking import get_chunker
     from tests.test_research import ChunkStore
 
-    settings: Settings = replace(load_settings(), data_dir=tmp_path, research_verify=True, research_max_llm_calls=60,
-                                 research_synthesis=synthesis, research_auto_analysis=auto)
+    settings: Settings = replace(
+        load_settings(),
+        data_dir=tmp_path,
+        research_verify=True,
+        research_max_llm_calls=60,
+        research_synthesis=synthesis,
+        research_auto_analysis=auto,
+    )
     hits = [{"url": url, "title": page["title"], "snippet": ""} for url, page in PAGES.items()]
-    deps = Deps(llm=llm, fast_llm=llm, search=lambda q, n: hits, fetch=PAGES.get, embedder=HashEmbedder(),
-                settings=settings)
+    deps = Deps(
+        llm=llm, fast_llm=llm, search=lambda q, n: hits, fetch=PAGES.get, embedder=HashEmbedder(), settings=settings
+    )
     return ResearchService(settings, deps, MemorySaver(), get_chunker("recursive", 800, 100), ChunkStore())
 
 
@@ -274,8 +310,10 @@ def judge_from(table: dict[tuple[str, str], str]) -> Any:
             for block in re.split(r"\n\n(?=CLAIM )", user):
                 head = re.match(r"CLAIM (\d+): (.*)", block)
                 for m, domain in re.findall(r"^  EVIDENCE (\d+) \((\S*)\):", block, re.MULTILINE):
-                    verdict = next((v for (start, d), v in table.items()
-                                    if head.group(2).startswith(start) and d == domain), "unrelated")
+                    verdict = next(
+                        (v for (start, d), v in table.items() if head.group(2).startswith(start) and d == domain),
+                        "unrelated",
+                    )
                     verdicts.append({"claim": int(head.group(1)), "evidence": int(m), "verdict": verdict})
             return AIMessage(content=json.dumps({"verdicts": verdicts}))
 
@@ -284,12 +322,17 @@ def judge_from(table: dict[tuple[str, str], str]) -> Any:
 
 FC_CASE = Case(
     name="factcheck",
-    sections=[("Findings", [
-        Sentence("The pilot covered 61 companies in 2022.", ["a"]),
-        Sentence("Output per hour rose 22% in the pilot.", ["b"]),
-        Sentence("The pilot ran for six months.", ["c"]),
-        Sentence("Most firms kept the schedule afterwards.", ["d"]),
-    ])],
+    sections=[
+        (
+            "Findings",
+            [
+                Sentence("The pilot covered 61 companies in 2022.", ["a"]),
+                Sentence("Output per hour rose 22% in the pilot.", ["b"]),
+                Sentence("The pilot ran for six months.", ["c"]),
+                Sentence("Most firms kept the schedule afterwards.", ["d"]),
+            ],
+        )
+    ],
     sources={
         "a": Source("autonomy.work", ["The pilot covered 61 companies in 2022 across the UK."]),
         "b": Source("news-one.com", ["Output per hour rose 22% in the pilot, organisers said."]),
@@ -308,15 +351,24 @@ def fc_report() -> dict[str, Any]:
     report = build_report(FC_CASE)
     section = report["sections"]["sec1"]
     for key in ("e", "f", "g"):  # sources the report holds evidence for but these sentences do not cite
-        report["sources"][f"s{key}"] = {**report["sources"]["sa"], "id": f"s{key}",
-                                        "domain": FC_CASE.sources[key].domain}
+        report["sources"][f"s{key}"] = {
+            **report["sources"]["sa"],
+            "id": f"s{key}",
+            "domain": FC_CASE.sources[key].domain,
+        }
         section["evidence"].append({"source_id": f"s{key}", "text": FC_CASE.sources[key].passages[0], "score": 0.5})
     return report
 
 
 def run_factcheck(judge: Any, report: dict[str, Any], cache: dict[str, Any] | None = None) -> dict[str, Any]:
-    deps = Deps(llm=judge, fast_llm=judge, search=lambda q, n: [], fetch=lambda u: None, embedder=HashEmbedder(),
-                settings=load_settings())
+    deps = Deps(
+        llm=judge,
+        fast_llm=judge,
+        search=lambda q, n: [],
+        fetch=lambda u: None,
+        embedder=HashEmbedder(),
+        settings=load_settings(),
+    )
     return FactCheckGraph(deps).build().invoke({"report": report, "cache": cache or {}})  # type: ignore[no-any-return]
 
 
@@ -334,8 +386,12 @@ TABLE = {
 def test_fact_verification_statuses_and_evidence() -> None:
     result = run_factcheck(judge_from(TABLE), fc_report())
     status = {r["text"][:15]: r["status"] for r in result["results"]}
-    assert status == {"The pilot cover": "supported", "Output per hour": "supported",
-                      "The pilot ran f": "contradicted", "Most firms kept": "partial"}
+    assert status == {
+        "The pilot cover": "supported",
+        "Output per hour": "supported",
+        "The pilot ran f": "contradicted",
+        "Most firms kept": "partial",
+    }
     ran = next(r for r in result["results"] if r["text"].startswith("The pilot ran"))
     verdicts = {e["source_id"]: e["verdict"] for e in ran["evidence"]}
     assert verdicts == {"sc": "supports", "sg": "contradicts"}  # conflicting evidence is shown, both sides
@@ -418,9 +474,16 @@ def test_source_sentiment_comes_with_the_sentence_behind_it(service: ResearchSer
 
 def test_old_analyses_without_new_fields_still_render(service: ResearchService) -> None:
     report = ready(service)
-    old = {"overall": {"id": "overall", "label": "neutral", "score": 0, "why": ""}, "sections": [], "takeaways": [],
-           "opportunities": [], "risks": [], "next_steps": [{"text": "Track it", "sections": [], "sources": [1]}],
-           "sources": {}, "fingerprint": "x"}
+    old = {
+        "overall": {"id": "overall", "label": "neutral", "score": 0, "why": ""},
+        "sections": [],
+        "takeaways": [],
+        "opportunities": [],
+        "risks": [],
+        "next_steps": [{"text": "Track it", "sections": [], "sources": [1]}],
+        "sources": {},
+        "fingerprint": "x",
+    }
     service.store.update(report["id"], analysis=old)
     assert "## Recommendations" in report_markdown(service.get(report["id"]))
 
@@ -447,8 +510,16 @@ def test_markdown_export_has_the_full_report_structure(service: ResearchService)
     service.verify(report["id"])
     markdown = report_markdown(service.get(report["id"]))
     headings = re.findall(r"^## (.*)$", markdown, re.MULTILINE)
-    assert headings == ["Executive Summary", "Introduction and background", "Charging", "Opportunities and Risks",
-                        "Recommendations", "Conclusion", "Fact verification", "References"]
+    assert headings == [
+        "Executive Summary",
+        "Introduction and background",
+        "Charging",
+        "Opportunities and Risks",
+        "Recommendations",
+        "Conclusion",
+        "Fact verification",
+        "References",
+    ]
     assert "published 2026-03-01, retrieved" in markdown
     assert "Expected benefit: Less downtime." in markdown
 
@@ -484,8 +555,15 @@ def test_report_page_has_the_new_panels_and_scripts(api: Any) -> None:
     client, report_id = api
     page = client.get(f"/research/{report_id}").text
     tabs = re.findall(r'data-tab="(\w+)">([^<]+)<', page)
-    assert tabs == [("outline", "Overview"), ("sources", "Sources"), ("verify", "Verify"), ("analysis", "Analysis"),
-                    ("conflicts", "Conflicts"), ("chat", "Chat"), ("activity", "Activity")]
+    assert tabs == [
+        ("outline", "Overview"),
+        ("sources", "Sources"),
+        ("verify", "Verify"),
+        ("analysis", "Analysis"),
+        ("conflicts", "Conflicts"),
+        ("chat", "Chat"),
+        ("activity", "Activity"),
+    ]
     assert page.index("app/insights.js") < page.index("app/report.js")  # renderers load before the page script
     for script in ("insights.js", "report.js"):
         assert client.get(f"/static/app/{script}").status_code == 200

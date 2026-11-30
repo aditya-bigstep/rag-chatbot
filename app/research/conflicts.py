@@ -91,7 +91,7 @@ CLASSIFY_PROMPT = (
     "scope, with a different value, date, direction or answer. Rounding is not a conflict.\n"
     "- scope_difference: true if they differ only because they cover a different period, place, population, "
     "segment or definition, or one is a forecast and the other an actual figure. Both can then be true. "
-    "Only count a scope the quotes state clearly; a vague or anecdotal one (\"everywhere I know\") is not a "
+    'Only count a scope the quotes state clearly; a vague or anecdotal one ("everywhere I know") is not a '
     "different scope.\n"
     "- type: NUMERIC (figures differ), FACTUAL (facts differ), TEMPORAL (dates or timing differ), "
     "DEFINITIONAL (different definitions or scopes), OPINION (judgements or predictions differ)\n"
@@ -104,8 +104,9 @@ CLASSIFY_PROMPT = (
     'Shape: {"groups": [{"group": 0, "type": "NUMERIC", "conflict": true, "scope_difference": false, '
     '"topic": "...", "resolved_wording": "...", "balanced_wording": "..."}]}'
 )
-_FLAT = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
-                       "‑": "-", " ": " ", " ": " ", " ": " "})
+_FLAT = str.maketrans(
+    {"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-", " ": " ", " ": " ", " ": " "}
+)
 
 
 class ConflictState(TypedDict, total=False):
@@ -280,8 +281,10 @@ def _reconciled_reason(best: dict[str, Any], runner: dict[str, Any]) -> str:
         where = f"{a} is about {best['scope']} and {b} about {runner['scope']}"
     else:
         where = "they use different definitions or scopes for the same term"
-    return (f"Both can be true: {where}. The figures are not measuring the same thing, so neither is wrong. "
-            "The report should say which period or scope each figure covers instead of choosing one.")
+    return (
+        f"Both can be true: {where}. The figures are not measuring the same thing, so neither is wrong. "
+        "The report should say which period or scope each figure covers instead of choosing one."
+    )
 
 
 def _advantages(tb: dict[str, Any], tr: dict[str, Any], other: str) -> list[str]:
@@ -290,7 +293,7 @@ def _advantages(tb: dict[str, Any], tr: dict[str, Any], other: str) -> list[str]
     words = {
         "authority": f"it is {_a(tb['kind'])} source while {other} is {_a(tr['kind'])}",
         "recency": f"it is newer ({_year(tb['published']) or 'recent'} against "
-                   f"{_year(tr['published']) or 'an undated page'})",
+        f"{_year(tr['published']) or 'an undated page'})",
         "proximity": "it publishes the data itself" if tb["primary"] else "it is closer to the original data",
         "corroboration": f"{count} other independent site{'s' if count != 1 else ''} give the same value",
         "transparency": "it explains how the figure was produced",
@@ -322,14 +325,20 @@ def rationale(resolution: str, kind: str, positions: list[dict[str, Any]], secti
     top, second = best["trust"]["total"], runner["trust"]["total"]
     if resolution == "ESCALATE":
         reach = f"affects {sections} sections" if sections > 1 else "is a large gap between the figures"
-        return (f"This disagreement {reach}, but the best source only scores {top:.2f}. Neither side is "
-                "backed well enough to choose. Find the primary source before relying on either value.")
+        return (
+            f"This disagreement {reach}, but the best source only scores {top:.2f}. Neither side is "
+            "backed well enough to choose. Find the primary source before relying on either value."
+        )
     if kind == "OPINION":
-        return ("These are judgements, not measurements, so trust scores cannot settle them. "
-                "The report should present both views with who holds them.")
+        return (
+            "These are judgements, not measurements, so trust scores cannot settle them. "
+            "The report should present both views with who holds them."
+        )
     if top - second < LEAD:
-        why = (f"The sources are too close in trust to pick one ({top:.2f} against {second:.2f}; a lead of "
-               f"{LEAD:.2f} is needed)")
+        why = (
+            f"The sources are too close in trust to pick one ({top:.2f} against {second:.2f}; a lead of "
+            f"{LEAD:.2f} is needed)"
+        )
     else:
         why = f"Even the best source scores only {top:.2f}, below the {STRONG:.2f} needed to settle it"
     return f"{why}. The report should show both values with their sources rather than choose."
@@ -358,8 +367,9 @@ def decide(kind: str, candidate: dict[str, Any]) -> tuple[str, str]:
     tb, tr = sides[0]["trust"], sides[1]["trust"]
     lead = tb["total"] - tr["total"]
     owner = tb["primary"] and not tr["primary"]
-    high_impact = len(candidate["sections"]) > 1 or ratio(parse_value(sides[0]["value"]),
-                                                            parse_value(sides[1]["value"])) >= 2
+    high_impact = (
+        len(candidate["sections"]) > 1 or ratio(parse_value(sides[0]["value"]), parse_value(sides[1]["value"])) >= 2
+    )
     if kind == "DEFINITIONAL":
         return "RECONCILED", "high" if candidate["kind"] == "scope" else "medium"
     if kind == "OPINION":
@@ -382,8 +392,11 @@ def report_wording(resolution: str, verdict: GroupVerdict, sides: list[dict[str,
     wording = verdict.balanced_wording.strip()
     if wording_ok(wording, allowed):
         return wording
-    parts = [f"{site(s['domain'])} reports {s['value']}" + (f" for {s['period']}" if s["period"] else "")
-             for s in sides if s["value"]]
+    parts = [
+        f"{site(s['domain'])} reports {s['value']}" + (f" for {s['period']}" if s["period"] else "")
+        for s in sides
+        if s["value"]
+    ]
     if len(parts) < 2:
         return ""
     if resolution == "RECONCILED":
@@ -440,8 +453,11 @@ class ConflictGraph:
         report, scope = state["report"], state.get("scope") or {"kind": "all"}
         cache = state.get("cache") or {}
         # the Executive Summary and Conclusion restate the body: checking them again would only add duplicates
-        written = [i["id"] for i in report["outline"]
-                   if report["sections"].get(i["id"], {}).get("text") and i.get("kind") != "synthesis"]
+        written = [
+            i["id"]
+            for i in report["outline"]
+            if report["sections"].get(i["id"], {}).get("text") and i.get("kind") != "synthesis"
+        ]
         kind = scope.get("kind", "all")
         if kind == "section":
             chosen = scope.get("section_id", "")
@@ -449,8 +465,9 @@ class ConflictGraph:
                 return {"sections": [], "focus": []}
             # the chosen section is read fresh; other sections join the comparison only when already extracted
             # (no extra LLM calls), so a section check also catches cross-section conflicts it can see
-            others = [s for s in written if s != chosen and cache.get(s, {}).get("key") == section_key(
-                report["sections"][s])]
+            others = [
+                s for s in written if s != chosen and cache.get(s, {}).get("key") == section_key(report["sections"][s])
+            ]
             return {"sections": [chosen, *others], "focus": [chosen]}
         return {"sections": written, "focus": []}
 
@@ -470,8 +487,9 @@ class ConflictGraph:
         return batches
 
     @staticmethod
-    def _extract_prompt(report: dict[str, Any], batch: list[str]) -> tuple[str, dict[int, tuple[str, int]],
-                                                                          dict[int, str]]:
+    def _extract_prompt(
+        report: dict[str, Any], batch: list[str]
+    ) -> tuple[str, dict[int, tuple[str, int]], dict[int, str]]:
         """The user prompt for one batch, plus sentence number -> (section, index) and source number -> id."""
         sentences: dict[int, tuple[str, int]] = {}
         numbers: dict[str, int] = {}  # source id -> its number in this prompt
@@ -498,8 +516,13 @@ class ConflictGraph:
         return user, sentences, {number: src for src, number in numbers.items()}
 
     @staticmethod
-    def _checked_claim(report: dict[str, Any], item: Any, where: tuple[str, int] | None, src: str | None,
-                       passages: dict[str, list[str]]) -> tuple[dict[str, Any] | None, str]:
+    def _checked_claim(
+        report: dict[str, Any],
+        item: Any,
+        where: tuple[str, int] | None,
+        src: str | None,
+        passages: dict[str, list[str]],
+    ) -> tuple[dict[str, Any] | None, str]:
         """One extracted claim after the hard checks, or (None, reason it was dropped)."""
         if where is None or src is None:
             return None, "rejected_quotes"
@@ -549,8 +572,13 @@ class ConflictGraph:
         cache = dict(state.get("cache") or {})
         passages = source_passages(report)
         todo = [s for s in state["sections"] if cache.get(s, {}).get("key") != section_key(report["sections"][s])]
-        stats = {"sections": len(state["sections"]), "sections_extracted": len(todo), "claims_raw": 0,
-                 "rejected_quotes": 0, "rejected_values": 0}
+        stats = {
+            "sections": len(state["sections"]),
+            "sections_extracted": len(todo),
+            "claims_raw": 0,
+            "rejected_quotes": 0,
+            "rejected_values": 0,
+        }
         for batch in self._batches(report, todo):
             found, counts = self._extract_batch(report, batch, passages)
             for key, value in counts.items():
@@ -616,8 +644,9 @@ class ConflictGraph:
                         if other["source_id"] != claim["source_id"] and other["quote"] not in seen:
                             seen.add(other["quote"])
                             agreeing.append(report["sources"].get(other["source_id"], {}).get("domain", ""))
-                    trust = score_position(source, claim["quote"], passages.get(claim["source_id"], []),
-                                           agreeing, quotes, today)
+                    trust = score_position(
+                        source, claim["quote"], passages.get(claim["source_id"], []), agreeing, quotes, today
+                    )
                     if best is None or trust["total"] > best[0]:
                         best = (trust["total"], claim, trust)
                 if best is None:
@@ -655,8 +684,9 @@ class ConflictGraph:
             return {"verdicts": {}}
         blocks = []
         for candidate in state["candidates"]:
-            lines = [f"GROUP {candidate['index']}" + (" (periods or scopes differ)" if candidate["kind"] == "scope"
-                                                     else "")]
+            lines = [
+                f"GROUP {candidate['index']}" + (" (periods or scopes differ)" if candidate["kind"] == "scope" else "")
+            ]
             for number, side in enumerate(candidate["sides"], 1):
                 claim = side["_claims"][0]
                 flag = " PREFERRED" if number == 1 else ""
@@ -683,8 +713,10 @@ class ConflictGraph:
             result = settle(candidate, GroupVerdict.model_validate(raw))
             if result is None:
                 continue
-            first = min((s for side in candidate["sides"] for s in side["sentences"]),
-                        key=lambda s: (order.get(s["section_id"], 99), s["claim_index"]))
+            first = min(
+                (s for side in candidate["sides"] for s in side["sentences"]),
+                key=lambda s: (order.get(s["section_id"], 99), s["claim_index"]),
+            )
             items.append((order.get(first["section_id"], 99), first["claim_index"], result.model_dump()))
         items.sort(key=lambda row: (row[0], row[1]))
         ordered = []
@@ -719,8 +751,9 @@ def _is_current(report: dict[str, Any], ref: dict[str, Any]) -> bool:
     return ref["claim_index"] < len(claims) and claims[ref["claim_index"]]["text"] == ref["text"]
 
 
-def _edit(report: dict[str, Any], item: dict[str, Any], ref: dict[str, Any], text: str | None,
-          cite: list[dict[str, Any]]) -> dict[str, Any]:
+def _edit(
+    report: dict[str, Any], item: dict[str, Any], ref: dict[str, Any], text: str | None, cite: list[dict[str, Any]]
+) -> dict[str, Any]:
     passages = source_passages(report)
     return {
         "section_id": ref["section_id"],
@@ -730,12 +763,18 @@ def _edit(report: dict[str, Any], item: dict[str, Any], ref: dict[str, Any], tex
         "source_ids": [side["source_id"] for side in cite],
         "quote": cite[0]["quote"] if cite else "",
         "evidence": [
-            {"source_id": side["source_id"], "score": 1.0,
-             "text": passage_with(side["quote"], passages.get(side["source_id"], [])) or side["quote"]}
+            {
+                "source_id": side["source_id"],
+                "score": 1.0,
+                "text": passage_with(side["quote"], passages.get(side["source_id"], [])) or side["quote"],
+            }
             for side in cite
         ],
-        "sources": {side["source_id"]: report["sources"][side["source_id"]] for side in cite
-                    if side["source_id"] in report["sources"]},
+        "sources": {
+            side["source_id"]: report["sources"][side["source_id"]]
+            for side in cite
+            if side["source_id"] in report["sources"]
+        },
         "conflict": item["label"],
     }
 
@@ -755,13 +794,20 @@ def patches_for(report: dict[str, Any], item: dict[str, Any]) -> list[dict[str, 
     if item["resolution"] == "RESOLVED":
         winner = next(p for p in positions if p["claim_id"] == item["winning_claim_id"])
         keep = {(s["section_id"], s["claim_index"]) for s in winner["sentences"]}
-        refs = [ref for side in positions if side is not winner for ref in side["sentences"]
-                if (ref["section_id"], ref["claim_index"]) not in keep]
+        refs = [
+            ref
+            for side in positions
+            if side is not winner
+            for ref in side["sentences"]
+            if (ref["section_id"], ref["claim_index"]) not in keep
+        ]
         patches = [_edit(report, item, ref, wording, [winner]) for ref in refs if _is_current(report, ref)]
     else:
         order = {entry["id"]: n for n, entry in enumerate(report["outline"])}
-        refs = sorted({(s["section_id"], s["claim_index"]): s for p in positions for s in p["sentences"]}.values(),
-                      key=lambda s: (order.get(s["section_id"], 99), s["claim_index"]))
+        refs = sorted(
+            {(s["section_id"], s["claim_index"]): s for p in positions for s in p["sentences"]}.values(),
+            key=lambda s: (order.get(s["section_id"], 99), s["claim_index"]),
+        )
         live = [ref for ref in refs if _is_current(report, ref)]
         if live:
             first = live[0]

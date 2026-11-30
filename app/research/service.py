@@ -57,8 +57,10 @@ def conflict_view(report: dict[str, Any]) -> dict[str, Any]:
     """What the UI gets: the results, the toggle, whether they are out of date, and the summary counts."""
     record = conflict_store(report)
     live = [item for item in record["items"] if not item.get("dismissed")]
-    counts = {name: sum(item["resolution"] == name for item in live)
-              for name in ("RESOLVED", "RECONCILED", "UNRESOLVED", "ESCALATE")}
+    counts = {
+        name: sum(item["resolution"] == name for item in live)
+        for name in ("RESOLVED", "RECONCILED", "UNRESOLVED", "ESCALATE")
+    }
     per_section: dict[str, int] = {}
     for item in live:
         for sid in item["sections"]:
@@ -200,8 +202,15 @@ class ResearchService:
             "metadata": {"report_id": report_id},
         }
         result = self.factcheck_graph.invoke({"report": report, "cache": cache}, config=config)
-        run = {"kind": "verification", "at": utc_now(), "seconds": round(time.time() - started, 1),
-               "search_calls": 0, "pages_read": 0, "checked": len(result.get("results", [])), **tracker.summary()}
+        run = {
+            "kind": "verification",
+            "at": utc_now(),
+            "seconds": round(time.time() - started, 1),
+            "search_calls": 0,
+            "pages_read": 0,
+            "checked": len(result.get("results", [])),
+            **tracker.summary(),
+        }
         self._record(report_id, run, verification=new_record(result))
         return self.get(report_id)
 
@@ -217,8 +226,7 @@ class ResearchService:
             self.store.update(report_id, post={"state": "done", "step": "", "at": utc_now()})
         except Exception as exc:
             logger.exception("Finishing steps failed for %s", report_id)
-            self.store.update(report_id, post={"state": "failed", "step": "", "error": f"{exc}"[:300],
-                                               "at": utc_now()})
+            self.store.update(report_id, post={"state": "failed", "step": "", "error": f"{exc}"[:300], "at": utc_now()})
         finally:
             self.finishing.discard(report_id)
 
@@ -275,8 +283,14 @@ class ResearchService:
         items = []
         for item in result.get("items", []):
             kept = earlier.get(item["conflict_id"], {})  # a dismissal or found lead survives a re-run
-            items.append({**item, "dismissed": kept.get("dismissed", False), "applied_at": kept.get("applied_at"),
-                          "leads": kept.get("leads", [])})
+            items.append(
+                {
+                    **item,
+                    "dismissed": kept.get("dismissed", False),
+                    "applied_at": kept.get("applied_at"),
+                    "leads": kept.get("leads", []),
+                }
+            )
         stats = result.get("stats", {})
         run = {
             "kind": "conflicts",
@@ -291,8 +305,14 @@ class ResearchService:
         with self.store.lock:
             fresh = self.store.get(report_id)
             record = conflict_store(fresh)
-            record.update(scope=scope, key=key, checked_at=utc_now(), items=items, cache=result.get("cache", {}),
-                          stats={**stats, "llm_calls": run["llm_calls"], "seconds": run["seconds"]})
+            record.update(
+                scope=scope,
+                key=key,
+                checked_at=utc_now(),
+                items=items,
+                cache=result.get("cache", {}),
+                stats={**stats, "llm_calls": run["llm_calls"], "seconds": run["seconds"]},
+            )
             fresh = self.store.update(report_id, conflicts=record, runs=[*fresh["runs"], run])
         return conflict_view(fresh)
 
@@ -343,14 +363,29 @@ class ResearchService:
             page = self.deps.fetch(hit["url"])
             pages += bool(page)
             kind, authority = domain_kind(domain_of(hit["url"]))
-            lead = {"url": hit["url"], "title": hit.get("title", ""), "domain": domain_of(hit["url"]), "kind": kind,
-                    "authority": authority, "supports": None, "quote": ""}
+            lead = {
+                "url": hit["url"],
+                "title": hit.get("title", ""),
+                "domain": domain_of(hit["url"]),
+                "kind": kind,
+                "authority": authority,
+                "supports": None,
+                "quote": "",
+            }
             if page:
                 lead.update(evidence_in(page["text"], item["positions"]))
             leads.append(lead)
-        run = {"kind": "conflict_search", "at": utc_now(), "seconds": round(time.time() - started, 1),
-               "search_calls": 1, "pages_read": pages, "llm_calls": 0, "input_tokens": 0, "output_tokens": 0,
-               "cost_usd": 0.0}
+        run = {
+            "kind": "conflict_search",
+            "at": utc_now(),
+            "seconds": round(time.time() - started, 1),
+            "search_calls": 1,
+            "pages_read": pages,
+            "llm_calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cost_usd": 0.0,
+        }
         with self.store.lock:
             fresh = self.store.get(report_id)
             record, item = self._conflict(fresh, conflict_id)

@@ -26,16 +26,28 @@ from app.research.verify import check_claims, parse_draft
 SUMMARY_ID = "synth-summary"
 CONCLUSION_ID = "synth-conclusion"
 ITEMS = {
-    SUMMARY_ID: {"id": SUMMARY_ID, "title": "Executive Summary", "kind": "synthesis", "role": "summary",
-                 "questions": [], "queries": []},
-    CONCLUSION_ID: {"id": CONCLUSION_ID, "title": "Conclusion", "kind": "synthesis", "role": "conclusion",
-                    "questions": [], "queries": []},
+    SUMMARY_ID: {
+        "id": SUMMARY_ID,
+        "title": "Executive Summary",
+        "kind": "synthesis",
+        "role": "summary",
+        "questions": [],
+        "queries": [],
+    },
+    CONCLUSION_ID: {
+        "id": CONCLUSION_ID,
+        "title": "Conclusion",
+        "kind": "synthesis",
+        "role": "conclusion",
+        "questions": [],
+        "queries": [],
+    },
 }
 GOALS = {
     "summary": "Give a reader who reads nothing else the main findings, the key figures and the main open "
-               "questions, in the order of importance.",
+    "questions, in the order of importance.",
     "conclusion": "Say what the findings mean together, what is still uncertain or disputed, and what to watch "
-                  "next. Do not repeat the summary sentence by sentence.",
+    "next. Do not repeat the summary sentence by sentence.",
 }
 SYNTH_PROMPT = (
     "You write the {role} of a research report from statements that were already checked against their sources.\n"
@@ -109,8 +121,11 @@ class SynthesisWriter:
         if order:
             emit(report_id, "write", f"Writing: {item['title']}", section=item["id"])
             role = item.get("role", "summary")
-            system = SYNTH_PROMPT.format(role="executive summary" if role == "summary" else "conclusion",
-                                         goal=GOALS.get(role, GOALS["summary"]), length=LENGTH)
+            system = SYNTH_PROMPT.format(
+                role="executive summary" if role == "summary" else "conclusion",
+                goal=GOALS.get(role, GOALS["summary"]),
+                length=LENGTH,
+            )
             request = [f"Report topic: {topic}"]
             if instruction:
                 request.append(f"The reader asked for this change: {instruction}")

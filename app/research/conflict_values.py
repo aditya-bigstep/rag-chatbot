@@ -13,12 +13,34 @@ from dataclasses import dataclass
 
 # Scale words, longest first so "lakh crore" wins over "lakh" and "crore".
 _SCALES = (
-    ("lakh crore", 1e12), ("trillion", 1e12), ("billion", 1e9), ("million", 1e6), ("thousand", 1e3),
-    ("crore", 1e7), ("lakh", 1e5), ("tn", 1e12), ("bn", 1e9), ("mn", 1e6), ("b", 1e9), ("m", 1e6), ("k", 1e3),
+    ("lakh crore", 1e12),
+    ("trillion", 1e12),
+    ("billion", 1e9),
+    ("million", 1e6),
+    ("thousand", 1e3),
+    ("crore", 1e7),
+    ("lakh", 1e5),
+    ("tn", 1e12),
+    ("bn", 1e9),
+    ("mn", 1e6),
+    ("b", 1e9),
+    ("m", 1e6),
+    ("k", 1e3),
 )
 _CURRENCIES = (
-    ("us$", "USD"), ("usd", "USD"), ("$", "USD"), ("eur", "EUR"), ("€", "EUR"), ("gbp", "GBP"), ("£", "GBP"),
-    ("inr", "INR"), ("rs.", "INR"), ("rs", "INR"), ("₹", "INR"), ("jpy", "JPY"), ("¥", "JPY"),
+    ("us$", "USD"),
+    ("usd", "USD"),
+    ("$", "USD"),
+    ("eur", "EUR"),
+    ("€", "EUR"),
+    ("gbp", "GBP"),
+    ("£", "GBP"),
+    ("inr", "INR"),
+    ("rs.", "INR"),
+    ("rs", "INR"),
+    ("₹", "INR"),
+    ("jpy", "JPY"),
+    ("¥", "JPY"),
 )
 _NUMBER = re.compile(r"(?<![\w.])[-−]?\d[\d,]*(?:\.\d+)?")
 _YEAR = re.compile(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)")
@@ -26,9 +48,46 @@ _PERCENT = re.compile(r"%|\bper ?cent\b|\bpercentage points?\b|\bpp\b", re.IGNOR
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _QUARTER = re.compile(r"\bq([1-4])\b", re.IGNORECASE)
 _WORDS = re.compile(r"[a-z0-9]+")
-_FILLER = {"a", "an", "the", "of", "in", "on", "for", "to", "and", "or", "by", "about", "around", "roughly",
-           "approximately", "approx", "nearly", "almost", "some", "over", "under", "more", "than", "less", "least",
-           "at", "up", "is", "was", "were", "be", "been", "its", "their", "per", "year", "annual", "annually"}
+_FILLER = {
+    "a",
+    "an",
+    "the",
+    "of",
+    "in",
+    "on",
+    "for",
+    "to",
+    "and",
+    "or",
+    "by",
+    "about",
+    "around",
+    "roughly",
+    "approximately",
+    "approx",
+    "nearly",
+    "almost",
+    "some",
+    "over",
+    "under",
+    "more",
+    "than",
+    "less",
+    "least",
+    "at",
+    "up",
+    "is",
+    "was",
+    "were",
+    "be",
+    "been",
+    "its",
+    "their",
+    "per",
+    "year",
+    "annual",
+    "annually",
+}
 STANCES = ("up", "down", "steady", "yes", "no")
 OPPOSITE = {("up", "down"), ("up", "steady"), ("down", "steady"), ("yes", "no")}
 
@@ -99,8 +158,12 @@ def parse_value(raw: str) -> Value:
         return Value("none", None, "", "")
     numbers = list(_NUMBER.finditer(text))
     # A value that is only a year or a month and year is a date, not an amount.
-    if numbers and all(_YEAR.fullmatch(m.group().replace(",", "")) for m in numbers) and not _PERCENT.search(text) \
-            and not _currency(text):
+    if (
+        numbers
+        and all(_YEAR.fullmatch(m.group().replace(",", "")) for m in numbers)
+        and not _PERCENT.search(text)
+        and not _currency(text)
+    ):
         return Value("date", None, _date(text), _words(text))
     if not numbers:
         return Value("text", None, "", _words(text))
@@ -108,12 +171,12 @@ def parse_value(raw: str) -> Value:
     amount = float(first.group().replace(",", "").replace("−", "-"))
     if _PERCENT.search(text):
         return Value("percent", amount, "%", _words(text))
-    amount *= _scale(text, text[first.end():])
+    amount *= _scale(text, text[first.end() :])
     currency = _currency(text)
     if currency:
         return Value("money", amount, currency, _words(text))
     # the unit is whatever words follow the number ("units", "employees"), minus the scale word
-    unit = " ".join(w for w in _words(text[first.end():]).split() if w not in {s for s, _ in _SCALES})
+    unit = " ".join(w for w in _words(text[first.end() :]).split() if w not in {s for s, _ in _SCALES})
     return Value("number", amount, unit[:40], _words(text))
 
 
