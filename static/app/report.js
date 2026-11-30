@@ -231,12 +231,17 @@
       </div>${body}</section>`;
   }
 
+  // The brackets are part of the text, so copied, printed and spoken citations read "[5][6]", never "56".
+  function citeLabel(n) {
+    return `[${n}]`;
+  }
+
   function paragraphs(section) {
     const numbers = state.report.numbers;
     const groups = {};
     section.claims.forEach((claim, i) => {
       const chips = claim.source_ids.filter((sid) => numbers[sid]).map((sid) =>
-        `<a class="cite" href="#" data-sec="${section.id}" data-claim="${i}" data-sid="${sid}">${numbers[sid]}</a>`).join("");
+        `<a class="cite" href="#" data-sec="${section.id}" data-claim="${i}" data-sid="${sid}" aria-label="Source ${numbers[sid]}">${citeLabel(numbers[sid])}</a>`).join("");
       const end = /[.!?]$/.test(claim.text) ? claim.text.slice(-1) : "";
       const text = end ? claim.text.slice(0, -1) : claim.text;
       (groups[claim.para] ||= []).push(`<span class="c ${claim.status}">${esc(text)}</span> ${chips}${end}`);
@@ -250,7 +255,7 @@
     if (!ids.length) return "";
     return `<section class="refs"><h2>References</h2><ol>${ids.map((sid) => {
       const source = report.sources[sid];
-      return `<li><a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.title)}</a> (${esc(source.domain)})</li>`;
+      return `<li id="ref-${report.numbers[sid]}"><a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.title)}</a> (${esc(source.domain)})</li>`;
     }).join("")}</ol></section>`;
   }
 
@@ -504,7 +509,7 @@
     const group = (name, items) => !items.length ? "" : `<h3 class="dot ${kinds[name] || ""}">${name}</h3>` + items.map((insight) =>
       `<div class="insight">${esc(insight.text)}<div class="card-row">
         ${insight.sections.map((sid) => `<a class="pill" href="#sec-${sid}" style="text-decoration:none">${esc(titles[sid] || sid)}</a>`).join("")}
-        ${insight.sources.map((n) => `<span class="cite">${n}</span>`).join("")}</div></div>`).join("");
+        ${insight.sources.map((n) => `<span class="cite">${citeLabel(n)}</span>`).join("")}</div></div>`).join("");
 
     return `${report.analysis_stale ? `<p class="notice" style="margin:0 0 16px">The report changed after this analysis. <button class="btn small" data-analyse>Run again</button></p>` : ""}
       <h3>Overall sentiment</h3>
