@@ -7,6 +7,7 @@ http(s) address, caps the download size and only accepts HTML.
 from __future__ import annotations
 
 import hashlib
+import html as html_lib
 import ipaddress
 import json
 import logging
@@ -90,7 +91,7 @@ def download(url: str) -> dict[str, Any] | None:
     if len(text.split()) < MIN_WORDS:
         return None
     title_match = _TITLE.search(html)
-    title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else ""
+    title = html_lib.unescape(re.sub(r"\s+", " ", title_match.group(1))).strip() if title_match else ""
     page = {"url": url, "title": title[:160] or domain_of(url), "text": text[:MAX_CHARS]}
     return {**page, "published": published_date(html)}
 
