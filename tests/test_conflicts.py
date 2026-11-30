@@ -122,6 +122,34 @@ def test_official_report_wins_and_says_why() -> None:
     assert {"authority", "recency", "proximity", "corroboration", "transparency", "total"} <= set(trust)
 
 
+def test_a_shared_entity_does_not_merge_different_metrics_or_years() -> None:
+    [item], _, _ = run_case(CASE["same_entity_different_metrics_not_merged"])
+    assert sorted(p["value"] for p in item["positions"]) == ["USD 2.65 billion", "USD 2.95 billion"]
+
+
+def test_values_that_cannot_be_compared_never_clash() -> None:
+    from app.research.conflicts import agrees
+
+    base = {"stance": "", "value": "USD 2.65 billion"}
+    assert agrees(base, {"stance": "up", "value": "substantial market growth"})
+    assert not agrees(base, {"stance": "", "value": "USD 2.95 billion"})
+    assert not agrees({"stance": "steady", "value": ""}, {"stance": "down", "value": ""})
+
+
+def test_a_claim_without_a_comparable_value_takes_no_side() -> None:
+    from app.research.conflicts import candidate_for
+
+    def claim(source: str, value: str, stance: str = "") -> dict[str, Any]:
+        return {"source_id": source, "value": value, "stance": stance, "period": "2025", "quote": value}
+
+    group = [claim("a", "USD 2.65 billion"), claim("b", "USD 2.95 billion"),
+             claim("b", "substantial market growth beyond 2025", "up")]
+    candidate = candidate_for(group)
+    assert candidate is not None
+    sides = [[c["value"] for c in side] for side in candidate["positions"]]
+    assert sides == [["USD 2.65 billion"], ["USD 2.95 billion"]]
+
+
 def test_fabricated_quote_is_rejected() -> None:
     items, stats, _ = run_case(CASE["fabricated_quote_is_rejected"])
     assert items == []

@@ -307,6 +307,30 @@ CASES: list[Case] = [
         expected=[],
         judge={"conflict": False},
     ),
+    Case(
+        name="same_entity_different_metrics_not_merged",
+        sections=[("Market size", [
+            Sentence("The market will grow at a compound annual growth rate of 30.1% to 2033.", ["m1"],
+                     [Claim("m1", "a CAGR of 30.1% from 2025 to 2033", "generative AI in healthcare market",
+                            "compound annual growth rate", "30.1%", "2025-2033")]),
+            Sentence("One estimate puts the 2025 market at USD 2.95 billion.", ["m2"],
+                     [Claim("m2", "valued at USD 2.95 billion in 2025", "generative AI in healthcare market",
+                            "market size", "USD 2.95 billion", "2025")]),
+            Sentence("Another puts the 2025 market at USD 2.65 billion.", ["m3"],
+                     [Claim("m3", "USD 2.65 billion in 2025", "generative AI in healthcare market", "market size",
+                            "USD 2.65 billion", "2025")]),
+            Sentence("The market should reach USD 5.85 billion by 2031.", ["m4"],
+                     [Claim("m4", "reach USD 5.85 billion by 2031", "generative AI in healthcare market",
+                            "market size", "USD 5.85 billion", "2031")]),
+        ])],
+        sources={
+            "m1": Source("gvr.wordpress.com", ["Analysts expect a CAGR of 30.1% from 2025 to 2033 for the sector."]),
+            "m2": Source("statifacts.com", ["The sector was valued at USD 2.95 billion in 2025, per the tracker."]),
+            "m3": Source("towardshealthcare.com", ["Market size reached USD 2.65 billion in 2025 by our count."]),
+            "m4": Source("researchandmarkets.com", ["Revenue is set to reach USD 5.85 billion by 2031 worldwide."]),
+        },
+        expected=[Expect("UNRESOLVED")],
+    ),
 ]
 
 

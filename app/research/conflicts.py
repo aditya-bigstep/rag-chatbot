@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import re
+from collections import Counter
 from datetime import date
 from typing import Any, TypedDict
 
@@ -55,8 +56,8 @@ RESOLUTIONS = ("RESOLVED", "RECONCILED", "UNRESOLVED", "ESCALATE")
 LEAD = 0.15  # a source this far ahead wins
 STRONG = 0.5  # ...as long as it is at least this good
 WEAK = 0.55  # below this the best evidence is too weak to settle a high-impact conflict
-SAME_SUBJECT = 0.86  # two claims this similar are about the same thing
-RELATED_SUBJECT = 0.72  # ...or this similar and sharing a word of the metric
+SAME_METRIC = 0.82  # two claims measure the same thing ("market size" ~ "market value") ...
+SAME_ENTITY = 0.70  # ... about the same thing ("UK trial" ~ "the UK four-day week pilot")
 BATCH_CHARS = 16000  # one extraction call reads about this much text (sections are never split)
 MAX_CLAIMS = 300
 MAX_CANDIDATES = 12
@@ -191,9 +192,30 @@ def topic_matches(report: dict[str, Any], section_ids: list[str], topic: str, em
     return found
 
 
-def _cluster(vectors: np.ndarray, metrics: list[set[str]]) -> list[list[int]]:
-    """Union-find over claims: join two claims about the same subject."""
-    parent = list(range(len(vectors)))
+def _cosines(embedder: Any, texts: list[str]) -> np.ndarray:
+    vectors = np.array(embedder.embed_documents(texts))
+    norms = np.linalg.norm(vectors, axis=1)
+    norms = np.where(norms == 0, 1.0, norms)
+    return np.asarray((vectors @ vectors.T) / np.outer(norms, norms))
+
+
+def value_kind(claim: dict[str, Any]) -> str:
+    return parse_value(claim["value"]).kind if claim["value"] else "none"
+
+
+def kinds_fit(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """A percentage and a dollar amount are never two answers to one question; a direction fits anything."""
+    ka, kb = value_kind(a), value_kind(b)
+    return ka == kb or "none" in (ka, kb) or bool(a["stance"] or b["stance"])
+
+
+def cluster(claims: list[dict[str, Any]], embedder: Any) -> list[list[int]]:
+    """Union-find over claims: join two claims that measure the same metric of the same entity with values
+    of a compatible kind. Metric and entity are compared separately, so a long shared entity name
+    ("generative AI in healthcare market") cannot glue together a market size and a growth rate."""
+    metric = _cosines(embedder, [c["metric"] or c["sentence"] for c in claims])
+    entity = _cosines(embedder, [c["entity"] or c["sentence"] for c in claims])
+    parent = list(range(len(claims)))
 
     def root(i: int) -> int:
         while parent[i] != i:
@@ -201,14 +223,12 @@ def _cluster(vectors: np.ndarray, metrics: list[set[str]]) -> list[list[int]]:
             i = parent[i]
         return i
 
-    norms = np.linalg.norm(vectors, axis=1)
-    sims = (vectors @ vectors.T) / np.outer(np.where(norms == 0, 1, norms), np.where(norms == 0, 1, norms))
-    for i in range(len(vectors)):
-        for j in range(i + 1, len(vectors)):
-            if sims[i, j] >= SAME_SUBJECT or (sims[i, j] >= RELATED_SUBJECT and metrics[i] & metrics[j]):
+    for i in range(len(claims)):
+        for j in range(i + 1, len(claims)):
+            if metric[i, j] >= SAME_METRIC and entity[i, j] >= SAME_ENTITY and kinds_fit(claims[i], claims[j]):
                 parent[root(i)] = root(j)
     groups: dict[int, list[int]] = {}
-    for i in range(len(vectors)):
+    for i in range(len(claims)):
         groups.setdefault(root(i), []).append(i)
     return list(groups.values())
 
@@ -218,7 +238,10 @@ def agrees(a: dict[str, Any], b: dict[str, Any]) -> bool:
     if a["stance"] and b["stance"] and stances_clash(a["stance"], b["stance"]):
         return False
     if a["value"] and b["value"]:
-        return same_value(parse_value(a["value"]), parse_value(b["value"]))
+        va, vb = parse_value(a["value"]), parse_value(b["value"])
+        if va.kind != vb.kind:
+            return True  # "substantial growth" against "USD 2.65 billion": not comparable, so not a clash
+        return same_value(va, vb)
     return True
 
 
@@ -242,21 +265,28 @@ def split_positions(claims: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 def candidate_for(claims: list[dict[str, Any]]) -> dict[str, Any] | None:
     """A cluster becomes a candidate when it holds at least two positions from different sources.
-    kind "conflict": two positions overlap in period and scope.  kind "scope": they never do (both can be true)."""
+    kind "conflict": some positions overlap in period, and only those are kept (a 2031 forecast does not join
+    a disagreement about 2025).  kind "scope": no two overlap, so all can be true."""
+    # Only claims of the group's main value type take a side: a "substantial growth" claim in a group of dollar
+    # figures cannot agree or disagree with any of them, and must not lend its source's trust to one.
+    kinds = Counter(value_kind(c) for c in claims if c["value"])
+    main = kinds.most_common(1)[0][0] if kinds else "none"
+    if main not in ("text", "none"):
+        claims = [c for c in claims if value_kind(c) == main]
     positions = split_positions(claims)
-    if len(positions) < 2:
+    if len(positions) < 2 or len({c["source_id"] for c in claims}) < 2:
         return None
-    clash = False
+    clashing: set[int] = set()
     for i, first in enumerate(positions):
-        for second in positions[i + 1:]:
-            if {c["source_id"] for c in first} | {c["source_id"] for c in second} == {first[0]["source_id"]}:
+        for j in range(i + 1, len(positions)):
+            second = positions[j]
+            if len({c["source_id"] for c in first} | {c["source_id"] for c in second}) < 2:
                 continue  # one source stating two values (for two periods) is not a disagreement between sources
             if any(comparable(a, b) for a in first for b in second):
-                clash = True
-    sources = {c["source_id"] for c in claims}
-    if len(sources) < 2:
-        return None
-    return {"kind": "conflict" if clash else "scope", "positions": positions}
+                clashing |= {i, j}
+    if clashing:
+        return {"kind": "conflict", "positions": [positions[i] for i in sorted(clashing)]}
+    return {"kind": "scope", "positions": positions}
 
 
 def site(domain: str) -> str:
@@ -326,8 +356,12 @@ def rationale(resolution: str, kind: str, positions: list[dict[str, Any]], secti
     if kind == "OPINION":
         return ("These are judgements, not measurements, so trust scores cannot settle them. "
                 "The report should present both views with who holds them.")
-    return (f"The sources are about equally trustworthy ({top:.2f} against {second:.2f}), so neither "
-            "is picked. The report should show both values with their sources.")
+    if top - second < LEAD:
+        why = (f"The sources are too close in trust to pick one ({top:.2f} against {second:.2f}; a lead of "
+               f"{LEAD:.2f} is needed)")
+    else:
+        why = f"Even the best source scores only {top:.2f}, below the {STRONG:.2f} needed to settle it"
+    return f"{why}. The report should show both values with their sources rather than choose."
 
 
 def wording_ok(text: str, allowed: set[str]) -> bool:
@@ -398,7 +432,8 @@ def settle(candidate: dict[str, Any], verdict: GroupVerdict) -> ConflictResult |
     topic = verdict.topic.strip()[:80] or f"{best['_claims'][0]['entity']} {best['_claims'][0]['metric']}".strip()
     query = ""
     if resolution == "ESCALATE":
-        query = " ".join(f"{topic} {best['period']} official data primary source".split())[:150]
+        period = best["period"] if best["period"] and best["period"] not in topic else ""
+        query = " ".join(f"{topic} {period} official data primary source".split())[:150]
     positions = [{k: v for k, v in side.items() if not k.startswith("_")} for side in sides]
     return ConflictResult.model_validate(
         {
@@ -564,9 +599,7 @@ class ConflictGraph:
         stats = dict(state.get("stats", {}))
         if len(claims) < 2:
             return {"candidates": [], "stats": {**stats, "groups": 0, "candidates": 0}}
-        vectors = np.array(self.deps.embedder.embed_documents([c["subject"] or c["sentence"] for c in claims]))
-        metrics = [{w for w in c["metric"].lower().split() if len(w) > 3} for c in claims]
-        clusters = _cluster(vectors, metrics)
+        clusters = cluster(claims, self.deps.embedder)
         order = {item["id"]: n for n, item in enumerate(state["report"]["outline"])}
         focus = set(state.get("focus") or [])
         candidates = []
