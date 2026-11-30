@@ -51,7 +51,6 @@ def configure_tracing() -> bool:
     return True
 
 
-
 # --------------------------------------------------------------------------- FEATURE 6: request tracing
 #
 # With LANGSMITH_TRACING=true every LangGraph node, LLM call, tool call and retriever call already becomes

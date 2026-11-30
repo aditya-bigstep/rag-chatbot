@@ -95,14 +95,14 @@ It is a separate compiled graph so that a change request can run it for one sect
 class ResearchState(TypedDict, total=False):
     report_id: str
     topic: str
-    blocked: str                                    # reason, when the guard refuses the topic
-    outline: list[dict]                             # ordered: id, title, questions, queries
-    sections: Annotated[dict[str, dict], merge]     # section id -> section (written by parallel workers)
-    sources: Annotated[dict[str, dict], merge]      # source id -> source registry
-    todo: list[str]                                 # section ids to (re)do in this pass
-    edits: dict[str, dict]                          # section id -> {mode, instruction}
-    feedback: dict                                  # the last change request
-    history: Annotated[list[dict], add]             # one entry per pass: what changed, before and after
+    blocked: str  # reason, when the guard refuses the topic
+    outline: list[dict]  # ordered: id, title, questions, queries
+    sections: Annotated[dict[str, dict], merge]  # section id -> section (written by parallel workers)
+    sources: Annotated[dict[str, dict], merge]  # source id -> source registry
+    todo: list[str]  # section ids to (re)do in this pass
+    edits: dict[str, dict]  # section id -> {mode, instruction}
+    feedback: dict  # the last change request
+    history: Annotated[list[dict], add]  # one entry per pass: what changed, before and after
 ```
 
 Design choices:

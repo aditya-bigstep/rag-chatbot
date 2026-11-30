@@ -21,11 +21,13 @@ ROWS = [
     ("report", "source_diversity", "Source diversity (unique domains / sources)"),
     ("report", "readability", "Structure and readability (rubric)"),
     ("report", "sentences", "Sentences per report"),
+    ("system", "sentences_removed", "Sentences removed by verification"),
     ("chat", "faithfulness", "Chat faithfulness"),
     ("chat", "answer_relevancy", "Chat answer relevancy"),
     ("chat", "context_precision", "Context precision"),
     ("chat", "context_recall", "Context recall"),
     ("chat", "idk_correct", "Correct refusals (out-of-scope questions)"),
+    ("chat", "answered_rate", "Answerable questions answered"),
     ("system", "latency_seconds", "Latency per report (s)"),
     ("system", "llm_calls", "LLM calls per report"),
     ("system", "input_tokens", "Input tokens per report"),
@@ -48,8 +50,13 @@ def averages(label: str, only: set[str] | None = None) -> tuple[dict[str, Any], 
 
 def main() -> None:
     labels = sys.argv[1:] or ["v1", "v2"]
+    missing = [label for label in labels if not (ROOT / "results" / f"{label}.json").exists()]
+    if missing:
+        sys.exit(f"No results for {', '.join(missing)}. Run first: uv run python -m evals.run --label <label>")
     topic_sets = [averages(label)[2] for label in labels]
     shared = set.intersection(*topic_sets)  # compare only topics every version finished
+    if not shared:
+        sys.exit("No topic has finished in every version yet. Re-run evals.run; it continues where it stopped.")
     runs = [averages(label, shared) for label in labels]
     print(f"Topics scored in every version: {len(shared)}\n")
     print("| Metric | " + " | ".join(labels) + " |")

@@ -1,32 +1,87 @@
-"""Evaluation helpers that need no LLM: source diversity and the summary table."""
+"""The evaluation code, checked without an LLM or the network: a fake judge and fake URL check."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
-from evals.report_metrics import diversity
-from evals.summarize import summarize
+import pytest
+
+from evals import compare, judges, metrics, run
 
 
-def test_diversity_counts_sites_and_the_most_cited_one() -> None:
+def test_report_metrics_counts_uncited_sentences_as_not_grounded(monkeypatch: pytest.MonkeyPatch) -> None:
     report = {
-        "references": [
-            {"n": 1, "domain": "a.example"},
-            {"n": 2, "domain": "a.example"},
-            {"n": 3, "domain": "b.example"},
-        ],
-        "sections": [{"text": "One [1]. Two [2]. Three [3]. Four [1]."}],
+        "outline": [{"id": "s1"}],
+        "sources": {
+            "a": {"url": "https://a.example/1", "domain": "a.example"},
+            "b": {"url": "https://b.example/1", "domain": "b.example"},
+        },
+        "sections": {
+            "s1": {
+                "title": "Market",
+                "text": "",
+                "evidence": [{"source_id": "a", "text": "Sales doubled."}, {"source_id": "b", "text": "Other."}],
+                "claims": [
+                    {"text": "Sales doubled.", "source_ids": ["a"]},
+                    {"text": "Prices fell.", "source_ids": ["b"]},
+                    {"text": "Nobody knows why.", "source_ids": []},
+                ],
+            }
+        },
     }
-    assert diversity(report) == {"source_diversity": 0.667, "top_domain_share": 0.75}
+    monkeypatch.setattr(metrics, "number_sources", lambda report: {"a": 1, "b": 2})
+    monkeypatch.setattr(metrics, "url_alive", lambda url: True)
+    # The judge backs the first sentence, rejects the second, and wrongly backs the uncited third.
+    monkeypatch.setattr(judges, "judge_claims", lambda judge, pairs: [True, False, True])
+
+    scores = metrics.report_metrics(report, ["market size"], judge=None)
+
+    assert scores["sentences"] == 3
+    assert scores["uncited_sentences"] == 1
+    assert scores["groundedness"] == 0.333
+    assert scores["hallucination_rate"] == 0.667
+    assert scores["citation_supports_claim"] == 0.5
+    assert scores["citation_url_valid"] == 1.0
+    assert scores["source_diversity"] == 1.0
+    assert scores["coverage"] == 0.0  # the report has no text, so no aspect is covered
 
 
-def test_summary_averages_topics_per_version(tmp_path: Path) -> None:
-    for version, scores in (("v1", [0.5, 0.7]), ("v2", [0.9, 1.0])):
-        (tmp_path / version).mkdir()
-        for i, score in enumerate(scores):
-            run = {"report": {"groundedness": score}, "chat": {}, "system": {"latency_s": 10}}
-            (tmp_path / version / f"t{i}.json").write_text(json.dumps(run))
-    table = summarize(tmp_path, tmp_path / "table.md")
-    assert "| Groundedness (1 − hallucination rate) | 60.0% | 95.0% |" in table
-    assert json.loads((tmp_path / "summary.json").read_text())["v2"]["topics"] == 2
+def test_compare_averages_only_topics_without_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "results").mkdir()
+    run = {
+        "config": {"verify": True},
+        "topics": [
+            {"topic": "one", "report": {"groundedness": 0.5}, "chat": {}, "system": {"latency_seconds": 10}},
+            {"topic": "two", "report": {"groundedness": 1.0}, "chat": {}, "system": {"latency_seconds": 30}},
+            {"topic": "three", "error": "RateLimitError"},
+        ],
+    }
+    (tmp_path / "results" / "v2.json").write_text(json.dumps(run))
+    monkeypatch.setattr(compare, "ROOT", tmp_path)
+
+    config, values, topics = compare.averages("v2")
+
+    assert config == {"verify": True}
+    assert topics == {"one", "two"}
+    assert values[("report", "groundedness")] == 0.75
+    assert values[("system", "latency_seconds")] == 20
+
+
+def test_missing_keys_are_named_before_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVAL_JUDGE", "groq:some-judge")
+    monkeypatch.setenv("GOOGLE_API_KEY", "x")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    settings = SimpleNamespace(llm_provider="google", llm_model="gemini-test", search_provider="tavily")
+
+    problems, warnings = run.missing_settings(settings)
+
+    assert problems == ["judge (EVAL_JUDGE): GROQ_API_KEY is empty in .env."]
+    assert any("TAVILY_API_KEY" in line for line in warnings)
+
+
+def test_refusals_are_recognised() -> None:
+    assert metrics.is_refusal("I couldn't find that in the documents.")
+    assert not metrics.is_refusal("Sales doubled in 2024 [1].")

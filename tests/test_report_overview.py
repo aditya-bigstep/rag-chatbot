@@ -38,8 +38,16 @@ class ReportRetriever:
 
 @pytest.mark.parametrize(
     "message",
-    ["summarise it", "sumamrise it", "Summarize the report", "give me a summary", "key takeaways?", "tl;dr",
-     "what is this report about?", "give me an overview"],
+    [
+        "summarise it",
+        "sumamrise it",
+        "Summarize the report",
+        "give me a summary",
+        "key takeaways?",
+        "tl;dr",
+        "what is this report about?",
+        "give me an overview",
+    ],
 )
 def test_overview_questions_are_recognised(message: str) -> None:
     assert is_overview(message)

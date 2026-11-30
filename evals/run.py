@@ -2,6 +2,7 @@
 
     uv run python -m evals.run --label v2                     # full system
     uv run python -m evals.run --label v1 --no-verify --retrieval dense   # baseline
+    uv run python -m evals.run --label v2 --check             # only check keys and models
 
 Results go to evals/results/<label>.json. A topic that is already in the file is skipped,
 so the run can be stopped and continued (useful with free-tier rate limits).
@@ -12,6 +13,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import sys
 import time
 import uuid
 from dataclasses import replace
@@ -22,14 +25,15 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
 from app.chat.engine import get_engine
-from app.chat.llm import get_llm
+from app.chat.llm import KEY_NAMES, build_model, get_llm, has_key
 from app.chat.options import EngineOptions
 from app.config import load_settings
 from app.observability import configure_tracing
 from app.research.deps import build_deps
 from app.research.graph import ResearchGraph
 from app.research.kb import remove_report, sync_report
-from app.research.usage import UsageTracker
+from app.research.search import KEY_NAMES as SEARCH_KEYS
+from app.research.usage import PRICES, UsageTracker
 from app.vectordb.chunking import get_chunker
 from app.vectordb.embeddings import get_embedder
 from app.vectordb.retriever import get_retriever
@@ -77,6 +81,49 @@ def run_topic(topic: str, graph: Any, label: str, max_calls: int) -> tuple[dict[
     return report, system
 
 
+def missing_settings(settings: Any) -> tuple[list[str], list[str]]:
+    """Check keys and names without calling anything. Returns (problems that stop the run, warnings)."""
+    problems, warnings = [], []
+    writer = settings.llm_provider.strip().lower()
+    judge_provider, judge_model = judges.judge_spec()
+    for role, provider in (("writer (LLM_PROVIDER)", writer), ("judge (EVAL_JUDGE)", judge_provider)):
+        if provider not in KEY_NAMES:
+            problems.append(f"{role}: unknown provider {provider!r}. Use one of {', '.join(sorted(KEY_NAMES))}.")
+        elif not has_key(provider):
+            problems.append(f"{role}: {KEY_NAMES[provider]} is empty in .env.")
+    if (judge_provider, judge_model) == (writer, settings.llm_model):
+        warnings.append("The judge is the same model as the writer, so the system grades its own work.")
+    search_key = SEARCH_KEYS.get(settings.search_provider)
+    if search_key and not os.getenv(search_key, "").strip():
+        warnings.append(f"{search_key} is empty: the free search (ddgs, wikipedia) will be used, slower and thinner.")
+    if settings.llm_model not in PRICES:
+        warnings.append(
+            f"No price listed for {settings.llm_model} in app/research/usage.py: cost_usd is a rough guess."
+        )
+    return problems, warnings
+
+
+def preflight(settings: Any) -> None:
+    """Stop with a clear message before a long run if a key is missing or a model does not answer."""
+    problems, warnings = missing_settings(settings)
+    if not problems:
+        judge_provider, judge_model = judges.judge_spec()
+        models = (
+            ("writer", settings.llm_provider, settings.llm_model),
+            ("judge", judge_provider, judge_model),
+        )
+        for role, provider, model in models:
+            try:
+                build_model(provider, model).invoke("Reply with the single word: ok")
+            except Exception as exc:
+                problems.append(f"{role}: {provider}:{model} did not answer. {type(exc).__name__}: {str(exc)[:200]}")
+    for line in warnings:
+        print(f"warning: {line}")
+    if problems:
+        sys.exit("Cannot run the evals:\n" + "\n".join(f"  - {line}" for line in problems))
+    print("Setup ok: writer and judge answered.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", required=True)
@@ -84,6 +131,7 @@ def main() -> None:
     parser.add_argument("--sections", type=int, default=3)
     parser.add_argument("--no-verify", action="store_true")
     parser.add_argument("--retrieval", default="hybrid", choices=["dense", "bm25", "hybrid"])
+    parser.add_argument("--check", action="store_true", help="only check keys and models, then stop")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.WARNING)
@@ -95,6 +143,9 @@ def main() -> None:
         research_verify=not args.no_verify,
         retrieval_mode=args.retrieval,
     )
+    preflight(settings)
+    if args.check:
+        return
     embedder = get_embedder()
     deps = build_deps(settings, embedder)
     graph = ResearchGraph(deps).build(MemorySaver())

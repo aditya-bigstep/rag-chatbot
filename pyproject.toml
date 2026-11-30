@@ -1,7 +1,7 @@
 [project]
 name = "rag-chatbot"
 version = "0.1.0"
-description = "Training scaffold: a session-based RAG chatbot (FastAPI + LangGraph + LangSmith)."
+description = "ResearchPilot: a multi-agent research assistant with cited reports and a RAG chatbot (FastAPI + LangGraph + LangSmith)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [

@@ -82,9 +82,7 @@ class ChromaVectorStore:
             metadatas=[{"doc_id": c.doc_id, "source": c.source, "position": c.position, **c.metadata} for c in chunks],
         )
 
-    def search(
-        self, query_embedding: list[float], k: int, where: dict[str, Any] | None = None
-    ) -> list[RetrievedChunk]:
+    def search(self, query_embedding: list[float], k: int, where: dict[str, Any] | None = None) -> list[RetrievedChunk]:
         """Find the k chunks whose meaning is closest to the question's vector.
 
         This is the "retrieval" step of RAG: the chatbot passes the returned chunks to

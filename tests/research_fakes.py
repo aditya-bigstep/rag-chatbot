@@ -1,7 +1,6 @@
-"""Stand-ins for the research agent tests: a scripted LLM, a fake web search and a fake page reader.
+"""A scripted chat model for tests: it answers by looking at the system prompt and records every call.
 
-No network and no API key — the whole research graph (including both human-in-the-loop pauses) can be
-tested in milliseconds.
+No network and no API key.
 """
 
 from __future__ import annotations
@@ -76,29 +75,3 @@ class ScriptedLLM(BaseChatModel):
         system, user = str(messages[0].content), str(messages[-1].content)
         self.calls.append((system, user))
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=self._reply(system, user)))])
-
-
-class FakeSearch:
-    """Every query returns pages on different sites (new sites for every query)."""
-
-    def __init__(self) -> None:
-        self.queries: list[str] = []
-
-    def search(self, query: str, max_results: int = 5) -> list[dict[str, str]]:
-        self.queries.append(query)
-        slug = re.sub(r"[^a-z0-9]+", "-", query.lower()).strip("-")
-        sites = [f"{name}{len(self.queries)}.example" for name in ("alpha", "beta", "gamma", "delta")][:max_results]
-        return [{"url": f"https://{site}/{slug}", "title": f"{site} on {query}", "snippet": ""} for site in sites]
-
-
-class FakeReader:
-    """Pages on unreadable.example fail; every other page has enough text to count as an article."""
-
-    def __init__(self) -> None:
-        self.urls: list[str] = []
-
-    def read(self, url: str) -> str:
-        self.urls.append(url)
-        if "unreadable" in url:
-            return ""
-        return f"Report from {url}. " + "Sales grew strongly and several firms compete in this market. " * 8

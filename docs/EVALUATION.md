@@ -4,8 +4,8 @@
 
 - **Test set:** 12 fixed topics in `evals/topics.json`. Each topic lists four aspects a good report should cover.
 - **Report size:** 3 sections per report (to fit the free-tier rate limit of 8,000 tokens a minute).
-- **Writer model:** `openai/gpt-oss-120b` on Groq. **Judge model:** `qwen/qwen3.8-27b`, a different model family,
-  so the system does not grade its own work.
+- **Writer model:** whatever `LLM_PROVIDER` / `LLM_MODEL` say in `.env`. **Judge model:** `EVAL_JUDGE`
+  (`provider:model`), which should be a different model family so the system does not grade its own work.
 - **Same evidence for both versions:** searches and fetched pages are cached on disk, so v1 and v2 read the same pages.
 - **Chatbot questions:** for each report, the planner's own questions for the first two written sections (answerable)
   and two unrelated questions (must be refused).
@@ -13,12 +13,14 @@
 Run it:
 
 ```bash
+uv run python -m evals.run --label v2 --check    # only checks keys and that both models answer
 uv run python -m evals.run --label v1 --no-verify --retrieval dense
 uv run python -m evals.run --label v2
 uv run python -m evals.compare v1 v2
 ```
 
-The runner skips topics that are already in the result file, so it can be stopped and continued.
+Every run starts with the same check and stops with a named reason if a key is missing or a model does not
+answer. The runner skips topics that are already in the result file, so it can be stopped and continued.
 
 ## The two versions
 
@@ -41,55 +43,23 @@ The runner skips topics that are already in the result file, so it can be stoppe
 | Context recall | 1 if any retrieved chunk comes from the section the question was planned for. |
 | Context precision | Share of retrieved chunks that come from that section. This is strict: a chunk from a neighbouring section that also answers the question counts as a miss. |
 | "I don't know" handling | Out-of-scope questions must get a refusal. |
+| Answerable questions answered | Share of in-scope questions the chatbot did not refuse. |
 | Latency, tokens, calls, cost | Measured by a callback during the run. Cost uses list prices. |
 
 ## Results
 
-**Status: interim.** At the time of writing, 3 of the 12 topics had finished in both versions (the free tier allows
-about one topic every eight minutes for the pair). The run was still going. Re-run `evals.compare` for the final table.
+No results yet. The earlier readings were deleted so the numbers can be taken again from scratch.
+After running the three commands above, paste the table printed by `evals.compare` here.
 
-| Metric | v1 | v2 |
-|---|---:|---:|
-| Citation validity: URL resolves | 1.00 | 1.00 |
-| Citation validity: source supports the claim | 0.62 | 0.74 |
-| Groundedness (supported sentences) | 0.55 | 0.74 |
-| Hallucination rate (lower is better) | 0.45 | 0.26 |
-| Uncited sentences per report (lower is better) | 2.33 | 0.00 |
-| Coverage of expected aspects | 0.92 | 0.92 |
-| Source diversity (unique domains / sources) | 0.97 | 0.92 |
-| Structure and readability (rubric) | 0.80 | 0.87 |
-| Sentences per report | 22 | 18 |
-| Chat faithfulness | 0.83 | 1.00 |
-| Chat answer relevancy | 1.00 | 0.83 |
-| Context precision | 0.38 | 0.42 |
-| Context recall | 1.00 | 1.00 |
-| Correct refusals (out-of-scope questions) | 1.00 | 1.00 |
-| Latency per report (s) | 41 | 86 |
-| LLM calls per report | 4.0 | 8.3 |
-| Input tokens per report | 3,960 | 7,845 |
-| Output tokens per report | 1,243 | 1,924 |
-| Estimated cost per report (USD) | 0.0013 | 0.0019 |
-| Search calls per report | 6 | 6 |
-| Pages read per report | 11 | 10 |
+## Files
 
-Topics in this table: electric two-wheelers in India, solid-state batteries, remote work and productivity.
-
-## What changed and what we learned
-
-1. **Verification works, and it costs time.** Groundedness went from 0.55 to 0.74 and uncited sentences from 2.3 per
-   report to zero. The price is about twice the latency and tokens, because rejected drafts get one rewrite.
-2. **Coverage did not drop.** Removing 4 to 6 sentences per report did not remove whole aspects (0.92 in both).
-   Reports got shorter (22 to 18 sentences) and scored slightly higher on readability.
-3. **Verification is not finished.** An independent judge still rejects about a quarter of v2's sentences. Reading them,
-   they are mostly long sentences that join two facts where the source backs only one. Next step: send every sentence
-   to the judge, not just the unsure ones, or split compound sentences before checking.
-4. **Without the verifier the writer breaks the rules.** Even with a prompt that demands a citation on every sentence,
-   v1 left 2.3 sentences per report uncited. Prompting alone is not a guardrail.
-5. **Refusals are reliable.** Both versions refused every out-of-scope question, thanks to the similarity threshold.
-6. **Chat numbers are too small to rank the versions.** Six answerable questions per version is not enough to say
-   hybrid beats dense. Context precision is low by construction (see the table above): sections of one report overlap.
-7. **A bug the eval found.** The first eval run showed two empty sections per report. The cause was the model writing
-   citations as `【1】` instead of `[1]`, so the parser treated every sentence as uncited. Fixed and covered by a test.
+| File | What it does |
+|---|---|
+| `evals/topics.json` | The 12 topics and the aspects each report should cover. |
+| `evals/run.py` | Writes a report for each topic, scores it, and saves to `evals/results/<label>.json`. |
+| `evals/metrics.py` | Computes the report and chatbot metrics for one report. |
+| `evals/judges.py` | The four LLM-judge prompts: claims, coverage, readability, chat answer. |
+| `evals/compare.py` | Averages the topics every version finished and prints the comparison table. |
 
 ## LangSmith
 

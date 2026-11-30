@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from app.chat.guardrails import INSUFFICIENT_CONTEXT_ANSWER, UNSUPPORTED_ANSWER
 from app.research.reader import BROWSER_AGENT
 from app.research.render import number_sources, section_text
 from evals import judges
@@ -17,12 +18,22 @@ OUT_OF_SCOPE = [
 ]
 
 
+REFUSAL_MARKS = ("couldn't find", "could not find", "couldn't verify", "can only help", "not in the")
+
+
 def url_alive(url: str) -> bool:
+    """Does the cited URL exist? 401/403/429 mean the page is there but the site blocks scripts."""
     try:
         response = httpx.get(url, headers={"User-Agent": BROWSER_AGENT}, timeout=10, follow_redirects=True)
-        return response.status_code < 400
-    except httpx.HTTPError:
+    except Exception:
         return False
+    return response.status_code < 400 or response.status_code in (401, 403, 429)
+
+
+def is_refusal(answer: str) -> bool:
+    """True for the chatbot's own "I don't know" replies (see app/chat/guardrails.py and the engine prompt)."""
+    text = answer.strip()
+    return text in (INSUFFICIENT_CONTEXT_ANSWER, UNSUPPORTED_ANSWER) or any(m in text.lower() for m in REFUSAL_MARKS)
 
 
 def report_text(report: dict[str, Any]) -> str:
@@ -99,16 +110,14 @@ def chat_metrics(report: dict[str, Any], engine: Any, judge: Any, per_report: in
                 "answerable": True,
                 "faithful": score.faithful,
                 "relevant": score.relevant,
-                "refused": score.refused,
+                "refused": score.refused or is_refusal(result.answer),
                 "context_recall": float(any(hits)),
                 "context_precision": share(hits),
             }
         )
     for question in OUT_OF_SCOPE:
         result = engine.invoke(message=question, history=[], session_id=f"eval-{report['id']}", scope=report["id"])
-        text = result.answer.lower()
-        refused = any(mark in text for mark in ("couldn't find", "could not find", "can only help", "not in the"))
-        rows.append({"question": question, "answerable": False, "refused": refused})
+        rows.append({"question": question, "answerable": False, "refused": is_refusal(result.answer)})
 
     answerable = [r for r in rows if r["answerable"]]
     unanswerable = [r for r in rows if not r["answerable"]]
