@@ -60,3 +60,92 @@ class Analysis(BaseModel):
     opportunities: list[Insight] = Field(default_factory=list)
     risks: list[Insight] = Field(default_factory=list)
     next_steps: list[Insight] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- conflict check (conflicts.py)
+ConflictType = Literal["NUMERIC", "FACTUAL", "TEMPORAL", "DEFINITIONAL", "OPINION"]
+Resolution = Literal["RESOLVED", "RECONCILED", "UNRESOLVED", "ESCALATE"]
+
+
+class ExtractedClaim(BaseModel):
+    """One atomic fact the LLM found in a report sentence, tied to the source text that states it."""
+
+    sentence: int
+    source: int
+    quote: str
+    entity: str = ""
+    metric: str = ""
+    value: str = ""
+    period: str = ""
+    scope: str = ""
+    stance: str = ""
+
+
+class ExtractedClaims(BaseModel):
+    claims: list[ExtractedClaim] = Field(default_factory=list)
+
+
+class GroupVerdict(BaseModel):
+    group: int
+    type: ConflictType = "FACTUAL"
+    conflict: bool = False
+    scope_difference: bool = False
+    topic: str = ""
+    resolved_wording: str = ""
+    balanced_wording: str = ""
+
+
+class GroupVerdicts(BaseModel):
+    groups: list[GroupVerdict] = Field(default_factory=list)
+
+
+class TrustBreakdown(BaseModel):
+    authority: float = Field(ge=0, le=1)
+    recency: float = Field(ge=0, le=1)
+    proximity: float = Field(ge=0, le=1)
+    corroboration: float = Field(ge=0, le=1)
+    transparency: float = Field(ge=0, le=1)
+    total: float = Field(ge=0, le=1)
+    kind: str = "unknown"
+    primary: bool = False
+    weak: bool = False
+    published: str = ""
+    corroborating: list[str] = Field(default_factory=list)
+
+
+class SentenceRef(BaseModel):
+    section_id: str
+    claim_index: int
+    text: str
+
+
+class Position(BaseModel):
+    """One side of a conflict: a value, the source that states it best, and the report sentences that use it."""
+
+    claim_id: str
+    source_id: str
+    title: str
+    domain: str
+    url: str
+    quote: str  # verbatim substring of the stored source text
+    value: str
+    period: str = ""
+    scope: str = ""
+    sentences: list[SentenceRef] = Field(default_factory=list)
+    also: list[str] = Field(default_factory=list)  # other source ids that state the same value
+    trust: TrustBreakdown
+
+
+class ConflictResult(BaseModel):
+    conflict_id: str
+    label: str  # "C1", "C2" ... in report order
+    type: ConflictType
+    topic: str
+    sections: list[str]
+    positions: list[Position] = Field(min_length=2)
+    resolution: Resolution
+    winning_claim_id: str | None = None
+    rationale: str
+    confidence: Literal["high", "medium", "low"]
+    report_wording: str = ""
+    search_query: str = ""
