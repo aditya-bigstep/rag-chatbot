@@ -57,7 +57,7 @@ class ResearchState(TypedDict, total=False):
     sections: Annotated[dict[str, dict[str, Any]], merge]
     sources: Annotated[dict[str, dict[str, Any]], merge]
     todo: list[str]
-    edits: dict[str, dict[str, str]]
+    edits: dict[str, dict[str, Any]]
     feedback: dict[str, Any]
     note: str
     history: Annotated[list[dict[str, Any]], add]
@@ -136,6 +136,7 @@ class ResearchGraph:
                         "instruction": edit.get("instruction", ""),
                         "previous": previous,
                         "sources": known,
+                        "patches": edit.get("patches", []),
                     },
                 )
             )
@@ -179,6 +180,15 @@ class ResearchGraph:
         text = redact_pii(str(feedback.get("text", ""))).text.strip()
         ids = {item["id"] for item in state["outline"]}
 
+        if feedback.get("action") == "patch":
+            # Exact sentence edits planned by the conflict check: no LLM call, only the named sections run.
+            edits: dict[str, dict[str, Any]] = {}
+            for patch in feedback.get("patches", []):
+                if patch.get("section_id") in ids:
+                    edit = edits.setdefault(patch["section_id"], {"mode": "patch", "instruction": text, "patches": []})
+                    edit["patches"].append(patch)
+            note = "" if edits else "The sections this fix was for are no longer in the report."
+            return {"todo": list(edits), "edits": edits, "note": note}
         if feedback.get("action") in QUICK_ACTIONS and feedback.get("section_id") in ids:
             # A button on a section already says what to do and where: no LLM call needed.
             op = EditOp(action=feedback["action"], section_id=feedback["section_id"], instruction=text)
@@ -199,13 +209,13 @@ class ResearchGraph:
 
     def apply_ops(
         self, plan: EditPlan, state: ResearchState, text: str
-    ) -> tuple[list[dict[str, Any]], list[str], dict[str, dict[str, str]]]:
+    ) -> tuple[list[dict[str, Any]], list[str], dict[str, dict[str, Any]]]:
         """Turn the edit plan into: the new outline, the section ids to redo, and how to redo each."""
         outline = list(state["outline"])
         ids = {item["id"] for item in outline}
         limit = self.deps.settings.research_max_sections + 3
         todo: list[str] = []
-        edits: dict[str, dict[str, str]] = {}
+        edits: dict[str, dict[str, Any]] = {}
         for op in plan.ops:
             if op.action == "add":
                 draft = {"title": op.title.strip() or text[:80], "queries": op.queries, "questions": [op.instruction]}

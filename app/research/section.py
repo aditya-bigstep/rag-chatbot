@@ -54,6 +54,7 @@ class SectionState(TypedDict, total=False):
     attempts: int
     stats: dict[str, Any]
     section: dict[str, Any]
+    patches: list[dict[str, Any]]  # mode "patch": exact sentence edits (from the conflict check)
 
 
 def source_id(url: str) -> str:
@@ -250,14 +251,75 @@ class SectionWorker:
         emit(state["report_id"], "done", f"Finished: {item['title']}", section=item["id"])
         return {"section": section, "sources": sources}
 
+    def patch(self, state: SectionState) -> dict[str, Any]:
+        """Mode "patch": swap or drop exact sentences, keep everything else. No search, no rewrite.
+
+        Each edit names the sentence by index AND text; one that no longer matches (the section changed since
+        the edit was planned) is skipped. A replaced sentence cites the sources the edit names, and their
+        evidence passages are added so the citation popover still shows where the words come from."""
+        item, previous = state["item"], state.get("previous") or {}
+        emit(state["report_id"], "write", f"Applying a fix to: {item['title']}", section=item["id"])
+        claims: list[dict[str, Any] | None] = [dict(c) for c in previous.get("claims", [])]
+        sources = dict(state.get("sources") or {})
+        evidence = list(previous.get("evidence", []))
+        applied = 0
+        for edit in state.get("patches") or []:
+            index = edit["claim_index"]
+            claim = claims[index] if 0 <= index < len(claims) else None
+            if claim is None or claim["text"] != edit["old_text"]:
+                continue
+            applied += 1
+            if edit.get("new_text") is None:
+                claims[index] = None
+                continue
+            claims[index] = {
+                **claim,
+                "text": edit["new_text"].strip(),
+                "source_ids": list(edit["source_ids"]) or claim["source_ids"],
+                "status": "supported",
+                "quote": edit.get("quote", ""),
+                "fix": edit.get("conflict", ""),
+            }
+            sources.update(edit.get("sources") or {})
+            for passage in edit.get("evidence") or []:
+                if passage not in evidence:
+                    evidence.append(passage)
+        kept = [c for c in claims if c is not None]
+        order = list(dict.fromkeys([*previous.get("source_ids", []), *sources]))
+        used = [sid for sid in order if any(sid in c["source_ids"] for c in kept) and sid in sources]
+        paragraphs: dict[int, list[str]] = {}
+        for claim in kept:
+            paragraphs.setdefault(claim["para"], []).append(claim["text"])
+        section = {
+            **previous,
+            "text": "\n\n".join(" ".join(lines) for lines in paragraphs.values()),
+            "claims": kept,
+            "source_ids": used,
+            "evidence": [p for p in evidence if p["source_id"] in used],
+            "trust": section_trust(kept, [sources[sid] for sid in used]),
+            "version": previous.get("version", 0) + (1 if applied else 0),
+            "previous_text": previous.get("text", ""),
+            "updated_at": utc_now(),
+            "stats": {"search_calls": 0, "pages": 0, "llm_calls": 0, "seconds": 0.0, "dropped": 0, "attempts": 0,
+                      "patched": applied},
+        }
+        emit(state["report_id"], "done", f"Finished: {item['title']}", section=item["id"])
+        return {"section": section, "sources": {sid: sources[sid] for sid in used}}
+
+    @staticmethod
+    def first_step(state: SectionState) -> str:
+        return "patch" if state.get("mode") == "patch" else "search"
+
     def build(self) -> Any:
         graph = StateGraph(SectionState)
+        graph.add_node("patch", traced_node("section_patch")(self.patch))
         graph.add_node("search", traced_node("section_search")(self.search))
         graph.add_node("read", traced_node("section_read")(self.read))
         graph.add_node("write", traced_node("section_write")(self.write))
         graph.add_node("verify", traced_node("section_verify")(self.verify))
         graph.add_node("finish", self.finish)
-        graph.add_edge(START, "search")
+        graph.add_conditional_edges(START, self.first_step, {"patch": "patch", "search": "search"})
+        graph.add_edge("patch", END)
         graph.add_edge("search", "read")
         graph.add_edge("read", "write")
         graph.add_edge("write", "verify")

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from typing import Any
 
 from langgraph.types import Command
@@ -14,15 +16,61 @@ from app.config import Settings
 from app.models import utc_now
 from app.research import events
 from app.research.analysis import AnalysisGraph, report_fingerprint
+from app.research.conflict_trust import domain_kind
+from app.research.conflict_values import numbers_in
+from app.research.conflicts import ConflictGraph, flat, patches_for, run_key
 from app.research.deps import Deps
 from app.research.graph import ResearchGraph
 from app.research.kb import remove_report, sync_report
+from app.research.reader import domain_of
 from app.research.render import number_sources
 from app.research.store import ReportStore
 from app.research.usage import UsageTracker
 
 logger = logging.getLogger(__name__)
 BUSY = ("planning", "researching", "revising")
+CONFLICTS_VERSION = 2  # stored results of older conflict checks are ignored (different shape)
+SCOPES = ("all", "section", "topic")
+
+
+def conflict_store(report: dict[str, Any]) -> dict[str, Any]:
+    """The report's conflict-check record, with defaults. Off until the user switches it on."""
+    stored = report.get("conflicts") or {}
+    if stored.get("version") != CONFLICTS_VERSION:
+        stored = {}
+    return {
+        "version": CONFLICTS_VERSION,
+        "enabled": bool(stored.get("enabled", False)),
+        "scope": stored.get("scope") or {"kind": "all", "section_id": "", "topic": ""},
+        "key": stored.get("key", ""),
+        "checked_at": stored.get("checked_at"),
+        "items": stored.get("items", []),
+        "cache": stored.get("cache", {}),
+        "stats": stored.get("stats", {}),
+    }
+
+
+def conflict_view(report: dict[str, Any]) -> dict[str, Any]:
+    """What the UI gets: the results, the toggle, whether they are out of date, and the summary counts."""
+    record = conflict_store(report)
+    live = [item for item in record["items"] if not item.get("dismissed")]
+    counts = {name: sum(item["resolution"] == name for item in live)
+              for name in ("RESOLVED", "RECONCILED", "UNRESOLVED", "ESCALATE")}
+    per_section: dict[str, int] = {}
+    for item in live:
+        for sid in item["sections"]:
+            per_section[sid] = per_section.get(sid, 0) + 1
+    stale = bool(record["checked_at"]) and record["key"] != run_key(report, record["scope"])
+    return {
+        "enabled": record["enabled"],
+        "scope": record["scope"],
+        "checked_at": record["checked_at"],
+        "stale": stale,
+        "items": record["items"],
+        "summary": {"total": len(live), "dismissed": len(record["items"]) - len(live), **counts},
+        "per_section": per_section,
+        "stats": record["stats"],
+    }
 
 
 class ResearchService:
@@ -34,6 +82,7 @@ class ResearchService:
         self.store = ReportStore(settings.research_dir / "reports")
         self.graph = ResearchGraph(deps).build(checkpointer)
         self.analysis_graph = AnalysisGraph(deps).build()
+        self.conflict_graph = ConflictGraph(deps).build()
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.active: set[str] = set()
 
@@ -45,6 +94,7 @@ class ResearchService:
         report["numbers"] = number_sources(report)
         analysis = report.get("analysis") or {}
         report["analysis_stale"] = bool(analysis) and analysis.get("fingerprint") != report_fingerprint(report)
+        report["conflicts"] = conflict_view(report)
         return report
 
     def summaries(self, user_id: str | None = None) -> list[dict[str, Any]]:
@@ -127,6 +177,130 @@ class ResearchService:
             raise RuntimeError("The vector store is not available")
         result = sync_report(report, self.chunker, self.deps.embedder, self.vector_store)
         return self.store.update(report_id, kb={**result, "synced_at": utc_now()})
+
+    # ------------------------------------------------------------------ conflict check
+    def conflicts(self, report_id: str) -> dict[str, Any]:
+        return conflict_view(self.store.get(report_id))
+
+    def set_conflicts_enabled(self, report_id: str, enabled: bool) -> dict[str, Any]:
+        """Only saves the switch. Switching off makes no LLM call and leaves the report text untouched."""
+        with self.store.lock:
+            report = self.store.get(report_id)
+            record = conflict_store(report)
+            record["enabled"] = enabled
+            report = self.store.update(report_id, conflicts=record)
+        return conflict_view(report)
+
+    def run_conflicts(self, report_id: str, scope: dict[str, str], force: bool = False) -> dict[str, Any]:
+        """Run the conflict check for a scope. Cached: the same report text + the same scope returns the saved
+        result without any LLM call, unless `force` (the Re-run button)."""
+        self._expect(report_id, "ready")
+        report = self.store.get(report_id)  # the stored record (get() swaps in the UI view of conflicts)
+        record = conflict_store(report)
+        if not record["enabled"]:
+            raise ValueError("Conflict detection is off for this report")
+        scope = clean_scope(scope, report)
+        key = run_key(report, scope)
+        if not force and record["checked_at"] and record["key"] == key:
+            return conflict_view(report)
+
+        tracker = UsageTracker(self.settings.research_max_llm_calls)
+        config = {
+            "callbacks": [tracker],
+            "run_name": "conflicts",
+            "tags": ["researchpilot", "conflicts", f"scope:{scope['kind']}"],
+            "metadata": {"report_id": report_id, "scope": scope},
+        }
+        started = time.time()
+        state = {"report": report, "scope": scope, "today": date.today().isoformat(), "cache": record["cache"]}
+        result = self.conflict_graph.invoke(state, config=config)
+        earlier = {item["conflict_id"]: item for item in record["items"]}
+        items = []
+        for item in result.get("items", []):
+            kept = earlier.get(item["conflict_id"], {})  # a dismissal or found lead survives a re-run
+            items.append({**item, "dismissed": kept.get("dismissed", False), "applied_at": kept.get("applied_at"),
+                          "leads": kept.get("leads", [])})
+        stats = result.get("stats", {})
+        run = {
+            "kind": "conflicts",
+            "at": utc_now(),
+            "seconds": round(time.time() - started, 1),
+            "search_calls": 0,
+            "pages_read": 0,
+            "scope": scope["kind"],
+            "found": len(items),
+            **tracker.summary(),
+        }
+        with self.store.lock:
+            fresh = self.store.get(report_id)
+            record = conflict_store(fresh)
+            record.update(scope=scope, key=key, checked_at=utc_now(), items=items, cache=result.get("cache", {}),
+                          stats={**stats, "llm_calls": run["llm_calls"], "seconds": run["seconds"]})
+            fresh = self.store.update(report_id, conflicts=record, runs=[*fresh["runs"], run])
+        return conflict_view(fresh)
+
+    def _conflict(self, report: dict[str, Any], conflict_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        record = conflict_store(report)
+        item = next((i for i in record["items"] if i["conflict_id"] == conflict_id), None)
+        if item is None:
+            raise ConflictNotFoundError(conflict_id)
+        return record, item
+
+    def dismiss_conflict(self, report_id: str, conflict_id: str, dismissed: bool = True) -> dict[str, Any]:
+        with self.store.lock:
+            report = self.store.get(report_id)
+            record, item = self._conflict(report, conflict_id)
+            item["dismissed"] = dismissed
+            report = self.store.update(report_id, conflicts=record)
+        return conflict_view(report)
+
+    def apply_conflict(self, report_id: str, conflict_id: str) -> dict[str, Any]:
+        """Rewrite only the sentences the conflict is about, through the normal revision path: the graph's
+        feedback step, then the section worker in "patch" mode. Each touched section gets a new version and the
+        change shows in Activity like any other revision."""
+        self._expect(report_id, "ready")
+        report = self.store.get(report_id)
+        record, item = self._conflict(report, conflict_id)
+        patches = patches_for(report, item)
+        with self.store.lock:
+            fresh = self.store.get(report_id)
+            record, item = self._conflict(fresh, conflict_id)
+            item["applied_at"] = utc_now()
+            self.store.update(report_id, conflicts=record, status="revising")
+        answer = {"text": f"Apply conflict {item['label']}: {item['topic']}", "action": "patch", "patches": patches}
+        self._submit(report_id, Command(resume=answer), "conflict_fix")
+        return {"status": "revising", "sections": sorted({p["section_id"] for p in patches})}
+
+    def find_primary_source(self, report_id: str, conflict_id: str) -> dict[str, Any]:
+        """A targeted search for the original data behind a conflict. Results are only suggestions: nothing is
+        added to the report. A lead "supports" a side only when its page text contains that side's figure,
+        and the quote shown is the page's own sentence."""
+        report = self.store.get(report_id)
+        _, item = self._conflict(report, conflict_id)
+        query = item.get("search_query") or f"{item['topic']} official data"
+        started = time.time()
+        hits = self.deps.search(query, 8)
+        ranked = sorted(hits, key=lambda h: domain_kind(domain_of(h["url"]))[1], reverse=True)[:3]
+        leads, pages = [], 0
+        for hit in ranked:
+            page = self.deps.fetch(hit["url"])
+            pages += bool(page)
+            kind, authority = domain_kind(domain_of(hit["url"]))
+            lead = {"url": hit["url"], "title": hit.get("title", ""), "domain": domain_of(hit["url"]), "kind": kind,
+                    "authority": authority, "supports": None, "quote": ""}
+            if page:
+                lead.update(evidence_in(page["text"], item["positions"]))
+            leads.append(lead)
+        run = {"kind": "conflict_search", "at": utc_now(), "seconds": round(time.time() - started, 1),
+               "search_calls": 1, "pages_read": pages, "llm_calls": 0, "input_tokens": 0, "output_tokens": 0,
+               "cost_usd": 0.0}
+        with self.store.lock:
+            fresh = self.store.get(report_id)
+            record, item = self._conflict(fresh, conflict_id)
+            item["leads"] = leads
+            item["searched_at"] = utc_now()
+            fresh = self.store.update(report_id, conflicts=record, runs=[*fresh["runs"], run])
+        return conflict_view(fresh)
 
     # ------------------------------------------------------------------ internals
     def _expect(self, report_id: str, status: str) -> dict[str, Any]:
@@ -224,3 +398,38 @@ class ResearchService:
                 self.store.update(report_id, kb={**result, "synced_at": utc_now()})
             except Exception:
                 logger.exception("Could not refresh the knowledge base for %s", report_id)
+
+
+class ConflictNotFoundError(KeyError):
+    pass
+
+
+def clean_scope(scope: dict[str, str], report: dict[str, Any]) -> dict[str, str]:
+    kind = scope.get("kind", "all")
+    if kind not in SCOPES:
+        raise ValueError(f"Unknown scope {kind!r}")
+    if kind == "section":
+        section_id = scope.get("section_id", "")
+        if section_id not in report["sections"]:
+            raise ValueError("Pick a section of this report")
+        return {"kind": kind, "section_id": section_id, "topic": ""}
+    if kind == "topic":
+        topic = " ".join(str(scope.get("topic", "")).split())[:120]
+        if len(topic) < 3:
+            raise ValueError("Type a topic of at least 3 characters")
+        return {"kind": kind, "section_id": "", "topic": topic}
+    return {"kind": "all", "section_id": "", "topic": ""}
+
+
+def evidence_in(text: str, positions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Which side (if any) a fetched page backs: the first sentence of the page that contains every number of
+    that side's value. Pure string matching, so the quote is the page's own words."""
+    sentences = re.split(r"(?<=[.!?])\s+", flat(text))
+    for side in positions:
+        wanted = numbers_in(side["value"])
+        if not wanted:
+            continue
+        for sentence in sentences:
+            if wanted <= numbers_in(sentence):
+                return {"supports": side["claim_id"], "quote": sentence[:400]}
+    return {}
