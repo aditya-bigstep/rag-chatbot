@@ -24,6 +24,8 @@
     wasBusy: false,
     chatFor: null,
     quiet: false,     // redraw the report without the entrance animation (conflict highlights changed)
+    collapsed: new Set(),  // report sections folded shut
+    ins: { verifyFilter: "all", toneFilter: "all", verifying: false, analysing: false, error: "", openSource: null },
     cf: {             // the Conflicts tab
       scope: null,    // scope being edited: {kind, section_id}
       running: false,
@@ -45,6 +47,10 @@
     div.textContent = text ?? "";
     return div.innerHTML;
   }
+
+  // what the renderers in insights.js need from this file (function declarations are hoisted)
+  const helpers = { esc, citeLabel: (n) => citeLabel(n), plainTitle: (t) => plainTitle(t), when: (iso) => when(iso),
+    scale: (a, b) => scale(a, b), toneClass: (l) => toneClass(l) };
 
   async function api(path, options = {}) {
     if (options.body) {
@@ -94,6 +100,7 @@
     state.report = report;
     draw();
     if (busy) setTimeout(load, 1000);
+    else if ((report.post || {}).state === "running") setTimeout(load, 2000);  // verifying / analysing in the background
   }
 
   function draw() {
@@ -101,7 +108,8 @@
     drawHeader();
     drawWait();
     if (state.tab === "outline" || state.tab === "activity") drawSide();
-    const key = [report.status, report.updated_at, JSON.stringify(state.live), Boolean(report.analysis), report.session_id, conflictKey()].join("|");
+    const key = [report.status, report.updated_at, JSON.stringify(state.live), report.analysis?.created_at, report.session_id, conflictKey(),
+      report.verification?.checked_at, JSON.stringify(report.post || {}), [...state.collapsed].join()].join("|");
     if (key === state.drawn) return;
     state.drawn = key;
     drawSheet();
@@ -179,7 +187,7 @@
         <button class="btn small" data-resume>Resume from checkpoint</button></p>`;
     }
     if (report.status === "awaiting_outline") html += outlineEditor();
-    else html += report.outline.map(sectionHtml).join("") + references();
+    else html += reportBody();
 
     sheet.innerHTML = html;
     watchSections();
@@ -208,6 +216,32 @@
     for (const section of sheet.querySelectorAll(".sec")) spy.observe(section);
   }
 
+  // Executive Summary, the researched sections, then the sections built from the conflict check and the analysis,
+  // then the Conclusion and the references.
+  function reportBody() {
+    const report = state.report;
+    const closing = report.outline.filter((item) => item.role === "conclusion");
+    const main = report.outline.filter((item) => !closing.includes(item));
+    let n = main.length;
+    const derived = window.Insights ? window.Insights.derivedSections(report, helpers).map((part) => {
+      n += 1;
+      return foldable(part.id, `${n}. ${part.title}`, `<div class="sec-body">${part.body}</div>`,
+        '<span class="pill" title="Built from the conflict check and the analysis, not written separately">from analysis</span>');
+    }).join("") : "";
+    return main.map((item, i) => sectionHtml(item, i)).join("") + derived
+      + closing.map((item) => sectionHtml(item, n++)).join("") + references();
+  }
+
+  function foldable(id, title, body, badges, extraClass = "") {
+    const shut = state.collapsed.has(id);
+    return `<section class="sec ${extraClass} ${shut ? "shut" : ""}" id="sec-${id}">
+      <div class="sec-head">
+        <button type="button" class="fold" data-fold="${id}" aria-expanded="${!shut}" aria-controls="body-${id}" title="${shut ? "Expand" : "Collapse"} section">
+          <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <h2>${esc(title)}</h2>${badges}
+      </div><div id="body-${id}" ${shut ? "hidden" : ""}>${body}</div></section>`;
+  }
+
   function skeleton() {
     return '<div class="sec-body">' + '<div class="skel"></div>'.repeat(4) + "</div>";
   }
@@ -221,25 +255,31 @@
     if (section) body = `<div class="sec-body">${paragraphs(section) || `<p class="hint">${esc(section.note)}</p>`}</div>`;
     else if (!waiting) body = '<div class="sec-body"><p class="hint">Not written yet.</p></div>';
 
+    const synthesis = item.kind === "synthesis";
+    const actions = synthesis
+      ? `<button type="button" data-act="regenerate" data-id="${item.id}">Regenerate from the report</button>
+          <button type="button" data-act="rewrite" data-id="${item.id}">Rewrite with instructions</button>`
+      : `<button type="button" data-act="expand" data-id="${item.id}">More detail</button>
+          <button type="button" data-act="replace_sources" data-id="${item.id}">Find better sources</button>
+          <button type="button" data-act="rewrite" data-id="${item.id}">Rewrite with instructions</button>
+          <button type="button" data-act="regenerate" data-id="${item.id}">Regenerate</button>`;
     const tools = report.status === "ready" && section ? `<details class="menu">
         <summary class="icon-btn" aria-label="Change this section" title="Change this section">
           <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
         </summary>
         <div class="menu-list">
-          <button type="button" data-act="expand" data-id="${item.id}">More detail</button>
-          <button type="button" data-act="replace_sources" data-id="${item.id}">Find better sources</button>
-          <button type="button" data-act="rewrite" data-id="${item.id}">Rewrite with instructions</button>
+          ${actions}
           <button type="button" class="danger" data-act="remove" data-id="${item.id}">Remove section</button>
         </div></details>` : "";
     const removed = section && section.stats.dropped
       ? `<span class="pill" title="Sentences removed because their source did not back them">${section.stats.dropped} removed</span>` : "";
-    return `<section class="sec ${doing ? "busy" : ""}" id="sec-${item.id}">
-      <div class="sec-head">
-        <h2>${index + 1}. ${esc(item.title)}</h2>
+    const stale = synthesis && section && section.stale
+      ? `<button type="button" class="pill warn pill-btn" data-act="regenerate" data-id="${item.id}" title="The sections it summarises changed. Click to write it again.">out of date · update</button>` : "";
+    const badges = `${synthesis ? '<span class="pill" title="Written from the verified sentences of the other sections">from the report</span>' : ""}
         ${doing ? `<span class="pill live">${doing}</span>` : ""}
         ${section && section.version > 1 ? `<span class="pill">v${section.version}</span>` : ""}
-        ${removed}${tools}
-      </div>${body}</section>`;
+        ${stale}${removed}${tools}`;
+    return foldable(item.id, `${index + 1}. ${item.title}`, body, badges, `${doing ? "busy" : ""} ${synthesis ? "synth" : ""}`);
   }
 
   // The brackets are part of the text, so copied, printed and spoken citations read "[5][6]", never "56".
@@ -251,6 +291,7 @@
     const numbers = state.report.numbers;
     const groups = {};
     const flagged = conflictMarks(section);
+    const checked = window.Insights ? window.Insights.verdicts(state.report) : {};
     section.claims.forEach((claim, i) => {
       const chips = claim.source_ids.filter((sid) => numbers[sid]).map((sid) =>
         `<a class="cite" href="#" data-sec="${section.id}" data-claim="${i}" data-sid="${sid}" aria-label="Source ${numbers[sid]}">${citeLabel(numbers[sid])}</a>`).join("");
@@ -260,7 +301,9 @@
       const mark = marks.length
         ? ` cf-mark" data-cf="${marks[0].id}" tabindex="0" role="button" title="${marks.map((m) => `Conflict ${m.label}`).join(", ")} - click to view" aria-label="${esc(text)}. Conflict ${marks.map((m) => m.label).join(", ")}, press Enter to view`
         : "";
-      (groups[claim.para] ||= []).push(`<span class="c ${claim.status}${mark}">${esc(text)}</span> ${chips}${end}`);
+      const verdict = checked[`${section.id}:${i}`];
+      const vclass = verdict && verdict.status !== "supported" ? ` v-${verdict.status}` : "";
+      (groups[claim.para] ||= []).push(`<span class="c ${claim.status}${vclass}${mark}" id="cl-${section.id}-${i}">${esc(text)}</span> ${chips}${end}`);
     });
     return Object.values(groups).map((lines) => `<p>${lines.join(" ")}</p>`).join("");
   }
@@ -271,7 +314,8 @@
     if (!ids.length) return "";
     return `<section class="refs"><h2>References</h2><ol>${ids.map((sid) => {
       const source = report.sources[sid];
-      return `<li id="ref-${report.numbers[sid]}"><a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.title)}</a> (${esc(source.domain)})</li>`;
+      return `<li id="ref-${report.numbers[sid]}"><a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(source.title))}</a> (${esc(source.domain)})
+        <span class="ref-dates">${esc(window.Insights ? window.Insights.dates(source) : "")}</span></li>`;
     }).join("")}</ol></section>`;
   }
 
@@ -309,6 +353,17 @@
 
   sheet.addEventListener("click", async (event) => {
     const target = event.target.closest("button, a.cite");
+    if (target && target.dataset.fold) {
+      const id = target.dataset.fold;
+      if (state.collapsed.has(id)) state.collapsed.delete(id); else state.collapsed.add(id);
+      state.quiet = true;
+      state.drawn = "";
+      draw();
+      $(`[data-fold="${id}"]`)?.focus();
+      return;
+    }
+    if (target && target.dataset.openConflict) { openCompare(target.dataset.openConflict); return; }
+    if (target && target.matches("a.cite") && !target.dataset.sid) { event.preventDefault(); goTo(target.getAttribute("href").slice(1)); return; }
     if (!target) return;
     const data = target.dataset;
 
@@ -398,13 +453,18 @@
     const source = report.sources[chip.dataset.sid];
     const claim = report.sections[chip.dataset.sec].claims[chip.dataset.claim];
     const checked = claim.status === "supported" ? "ok" : "warn";
-    pop.innerHTML = `<a class="card-title" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.title)}</a>
+    const verdict = window.Insights ? window.Insights.verdicts(report)[`${chip.dataset.sec}:${chip.dataset.claim}`] : null;
+    const status = verdict ? window.Insights.STATUS[verdict.status] : null;
+    pop.innerHTML = `<a class="card-title" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(source.title))}</a>
       <div class="card-row">
         <span class="pill">${esc(source.domain)}</span>
         <span class="pill">source trust ${Math.round(source.trust * 100)}%</span>
         <span class="pill ${checked}">${claim.status}${claim.score ? " · match " + claim.score.toFixed(2) : ""}</span>
       </div>
-      ${claim.quote ? `<p class="q">${esc(claim.quote)}</p><p class="hint" style="margin-top:6px">Closest passage in the sources this sentence cites</p>` : ""}`;
+      <div class="card-row">${esc(window.Insights ? window.Insights.dates(source) : "")}</div>
+      ${claim.quote ? `<p class="q">${esc(claim.quote)}</p><p class="hint" style="margin-top:6px">Closest passage in the sources this sentence cites</p>` : ""}
+      ${status ? `<div class="card-row"><span class="pill ${status.cls}">${status.text}</span><span>${verdict.origins} independent origin${verdict.origins === 1 ? "" : "s"}${verdict.repeated ? " · repeated copies" : ""}</span>
+        <button type="button" class="linkish" data-go-verify-claim="${chip.dataset.sec}:${chip.dataset.claim}">Details</button></div>` : ""}`;
     pop.hidden = false;
     const box = chip.getBoundingClientRect();
     const left = Math.min(innerWidth - pop.offsetWidth - 12, Math.max(12, box.left - 40));
@@ -437,14 +497,20 @@
   }, { passive: true });
 
   // ---------------------------------------------------------------- right panel
-  $(".panel-tabs").addEventListener("click", (event) => {
-    const tab = event.target.dataset.tab;
-    if (!tab) return;
+  function showTab(tab) {
     state.tab = tab;
-    document.querySelectorAll(".panel-tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+    document.querySelectorAll(".panel-tab").forEach((b) => {
+      b.classList.toggle("on", b.dataset.tab === tab);
+      b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    });
     state.chatFor = null;
+    $("#panel").classList.add("is-open");
     drawSide();
     enter(".card, .insight, .senti, .toc-link", side);
+  }
+  $(".panel-tabs").addEventListener("click", (event) => {
+    const tab = event.target.dataset.tab;
+    if (tab) showTab(tab);
   });
 
   function drawSide() {
@@ -453,7 +519,15 @@
       if (state.chatFor !== state.report.session_id + state.report.status) drawChat();
       return;
     }
-    side.innerHTML = { outline: outlineHtml, sources: sourcesHtml, analysis: analysisHtml, conflicts: conflictsHtml, activity: activityHtml }[state.tab]();
+    const I = window.Insights;
+    side.innerHTML = {
+      outline: outlineHtml,
+      sources: () => I.sourceExplorer(state.report, state.ins, helpers),
+      verify: () => I.verify(state.report, state.ins, helpers),
+      analysis: () => I.analysis(state.report, state.ins, helpers),
+      conflicts: conflictsHtml,
+      activity: activityHtml,
+    }[state.tab]();
     const log = side.querySelector(".log");
     if (log) log.scrollTop = log.scrollHeight;
   }
@@ -475,7 +549,8 @@
     const busy = BUSY.includes(report.status);
     const log = busy && state.log.length
       ? `<h3>Live activity</h3><div class="log">${state.log.slice(-12).map((e) => `<span><b>${esc(e.stage)}</b> ${esc(e.message)}</span>`).join("")}</div>` : "";
-    return `<h3>Sections and trust</h3>${rows}${log}`;
+    const top = window.Insights ? `<h3>Research overview</h3>${window.Insights.overview(report, helpers)}` : "";
+    return `${top}<h3>Sections and trust</h3>${rows}${log}`;
   }
 
   function sourcesHtml() {
@@ -735,6 +810,7 @@
         ${item.dismissed ? `<button type="button" class="btn small" data-cf-restore="${item.conflict_id}">Restore</button>` : `
         <button type="button" class="btn small primary" data-cf-apply="${item.conflict_id}" ${applyOff ? "disabled" : ""} title="${applyTitle}">${busy === "apply" ? "Applying…" : item.applied_at ? "Applied" : "Apply to report"}</button>
         ${item.resolution === "ESCALATE" ? `<button type="button" class="btn small" data-cf-find="${item.conflict_id}" ${busy ? "disabled" : ""}>${busy === "find" ? "Searching…" : "Find primary source"}</button>` : ""}
+        <button type="button" class="btn small" data-cf-compare="${item.conflict_id}">Compare side by side</button>
         <button type="button" class="btn small" data-cf-dismiss="${item.conflict_id}" ${busy ? "disabled" : ""}>Dismiss</button>`}
       </div></article>`;
   }
@@ -823,16 +899,11 @@
   }
 
   side.addEventListener("click", (event) => {
-    const button = event.target.closest("button, a[data-ref]");
+    const button = event.target.closest("button");
     if (!button || state.tab !== "conflicts") return;
     const data = button.dataset;
-    if (data.ref !== undefined) {
-      event.preventDefault();
-      const ref = document.getElementById(button.getAttribute("href").slice(1));
-      ref?.scrollIntoView({ block: "center" });
-      ref?.classList.add("flash");
-      setTimeout(() => ref?.classList.remove("flash"), 1600);
-    } else if (data.cfToggle !== undefined) setConflicts(!conflictsOn());
+    if (data.cfCompare) openCompare(data.cfCompare);
+    else if (data.cfToggle !== undefined) setConflicts(!conflictsOn());
     else if (data.cfRun !== undefined) runConflicts(true);
     else if (data.cfApply) conflictAction(data.cfApply, "apply", "apply");
     else if (data.cfFind) conflictAction(data.cfFind, "find", "find-source");
@@ -885,6 +956,87 @@
     }
   });
 
+  // ---------------------------------------------------------------- verification, analysis, navigation
+  function goTo(id) {
+    const match = /^cl-(.+)-(\d+)$/.exec(id) || /^sec-(.+)$/.exec(id);
+    if (match && state.collapsed.has(match[1])) {
+      state.collapsed.delete(match[1]);
+      state.quiet = true;
+      state.drawn = "";
+      draw();
+    }
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1600);
+  }
+
+  async function runVerify() {
+    state.ins.verifying = true;
+    state.ins.error = "";
+    drawSide();
+    try {
+      state.report = { ...(await api("/verify", { method: "POST" })), events: [] };
+    } catch (error) {
+      state.ins.error = error.message;
+    }
+    state.ins.verifying = false;
+    state.quiet = true;
+    state.drawn = "";
+    draw();
+  }
+
+  let compareBox = null;
+  function openCompare(id) {
+    const item = (state.report.conflicts?.items || []).find((i) => i.conflict_id === id);
+    if (!item || !window.Insights) return;
+    if (!compareBox) {
+      compareBox = document.createElement("dialog");
+      compareBox.className = "dialog cmp-dialog";
+      compareBox.setAttribute("aria-label", "Conflicting sources side by side");
+      document.body.append(compareBox);
+      compareBox.addEventListener("click", (event) => {
+        const link = event.target.closest("[data-claim-link], a[data-ref]");
+        if (event.target === compareBox || event.target.closest("[data-close]")) compareBox.close();
+        else if (link) {
+          event.preventDefault();
+          compareBox.close();
+          goTo(link.getAttribute("href").slice(1));
+        }
+      });
+    }
+    compareBox.innerHTML = window.Insights.compare(state.report, item, helpers);
+    compareBox.showModal();
+  }
+
+  side.addEventListener("click", (event) => {
+    const target = event.target.closest("button, a[data-ref], a[data-claim-link]");
+    if (!target) return;
+    const data = target.dataset;
+    if (data.ref !== undefined || data.claimLink !== undefined) {
+      event.preventDefault();
+      goTo(target.getAttribute("href").slice(1));
+    } else if (data.verify !== undefined) runVerify();
+    else if (data.verifyFilter) { state.ins.verifyFilter = data.verifyFilter; drawSide(); }
+    else if (data.toneFilter) { state.ins.toneFilter = data.toneFilter; drawSide(); }
+    else if (data.goVerify) { state.ins.verifyFilter = data.goVerify; showTab("verify"); }
+    else if (data.openConflict) openCompare(data.openConflict);
+    else if (data.addSynthesis !== undefined) { target.disabled = true; send("/feedback", { text: "", action: "add_synthesis" }); }
+  });
+  side.addEventListener("toggle", (event) => {
+    const details = event.target;
+    if (details.dataset && details.dataset.srcDetails) state.ins.openSource = details.open ? details.dataset.srcDetails : null;
+  }, true);
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("[data-go-verify-claim]");
+    if (!link) return;
+    hideEvidence();
+    state.ins.verifyFilter = "all";
+    showTab("verify");
+    side.querySelector(`.vf-claim[data-claim-link="${link.dataset.goVerifyClaim}"]`)?.closest(".vf-card")?.scrollIntoView({ block: "center" });
+  });
+
   // Activity = what each revision changed, then what each run cost.
   function activityHtml() {
     const report = state.report;
@@ -934,13 +1086,15 @@
     const button = event.target.closest("button");
     if (!button) return;
     if (button.dataset.analyse !== undefined) {
-      button.disabled = true;
-      button.textContent = "Analysing";
+      state.ins.analysing = true;
+      drawSide();
       try {
         state.report = { ...(await api("/analysis", { method: "POST" })), events: [] };
       } catch (error) {
         window.alert(error.message);
       }
+      state.ins.analysing = false;
+      state.quiet = true;
       state.drawn = "";
       draw();
     } else if (button.dataset.ingest !== undefined) {
