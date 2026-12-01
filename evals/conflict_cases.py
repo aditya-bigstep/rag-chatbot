@@ -146,7 +146,7 @@ class ScriptedConflictLLM:
         by_text = {s.text: s for _, sentences in self.case.sections for s in sentences}
         claims = []
         for n, text in re.findall(r"^S(\d+)\. (.*) \(cites: [\d, ]+\)$", user, re.MULTILINE):
-            for claim in by_text[text].claims:
+            for claim in by_text[text].claims if text in by_text else []:  # a sentence a fix wrote: no claims
                 domain = self.case.sources[claim.source].domain
                 claims.append(
                     {

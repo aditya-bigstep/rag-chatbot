@@ -614,11 +614,12 @@
   }
 
   // One plain sentence per outcome: what the check suggests, in words a reader can act on.
+  // `keep` is "both" for two sources and "all" for three or more.
   const GUIDE = {
-    RESOLVED: "One source is clearly more trustworthy, so it is recommended. You can still pick another.",
-    RECONCILED: "Both figures can be true (they cover a different period or scope), so keeping both is recommended.",
-    UNRESOLVED: "The sources are too close to call. Pick the one you trust, or keep both.",
-    ESCALATE: "Neither source is strong. Pick one, keep both, or search for the original data first.",
+    RESOLVED: () => "One source is clearly more trustworthy, so it is recommended. You can still pick another.",
+    RECONCILED: (keep) => `${keep === "all" ? "All these" : "Both"} figures can be true (they cover a different period or scope), so keeping ${keep === "all" ? "all of them" : "both"} is recommended.`,
+    UNRESOLVED: (keep) => `The sources are too close to call. Pick the one you trust, or keep ${keep}.`,
+    ESCALATE: (keep) => `Neither source is strong. Pick one, keep ${keep}, or search for the original data first.`,
   };
 
   // The server lists each conflict's choices (item.options: a source's claim id, or "both") with the sentence the
@@ -627,10 +628,12 @@
     return (item.options || []).find((o) => o.choice === choice);
   }
 
+  // What the card has selected: the user's pick, else what was applied last, else the recommended choice.
   function pickOf(item) {
-    if (item.applied_at && item.applied_choice) return item.applied_choice;
-    const picked = state.cf.pick[item.conflict_id];
-    return picked && optionOf(item, picked) ? picked : item.recommended;
+    for (const choice of [state.cf.pick[item.conflict_id], item.applied_choice]) {
+      if (choice && optionOf(item, choice)) return choice;
+    }
+    return item.recommended;
   }
 
   function site(domain) {
@@ -720,12 +723,13 @@
     const id = item.conflict_id;
     const titles = Object.fromEntries(report.outline.map((entry, i) => [entry.id, `${i + 1}. ${entry.title}`]));
     const busy = state.cf.busy[id];
-    const stale = report.conflicts.stale;
     const applied = Boolean(item.applied_at);
-    const locked = applied || item.dismissed || report.status !== "ready" || Boolean(busy);
+    // an applied conflict stays open: the user can switch to another source and apply again
+    const locked = item.dismissed || report.status !== "ready" || Boolean(busy);
     const choice = pickOf(item);
     const recommended = item.recommended;
     const also = item.sections.slice(1).map((sid) => titles[sid]).filter(Boolean);
+    const keep = item.positions.length > 2 ? "all" : "both";  // "Keep both values" / "Keep all values"
 
     const option = (value, body) => `<label class="cf-opt ${choice === value ? "on" : ""}">
         <input type="radio" name="cf-pick-${id}" value="${value}" data-cf-pick="${id}" ${choice === value ? "checked" : ""} ${locked ? "disabled" : ""}>
@@ -754,16 +758,20 @@
         </details>`);
     };
     const both = optionOf(item, "both") ? option("both", `
-        <span class="cf-opt-head"><span class="cf-dom">Keep both values</span>${recommended === "both" ? '<span class="pill ok">Recommended</span>' : ""}</span>
+        <span class="cf-opt-head"><span class="cf-dom">Keep ${keep} values</span>${recommended === "both" ? '<span class="pill ok">Recommended</span>' : ""}</span>
         <span class="hint cf-facts">One sentence that names each source and what it reports.</span>`) : "";
 
     const picks = optionOf(item, choice) || { wording: "", changes: 0 };
     const preview = picks.wording;
     const count = picks.changes;
     const picked = item.positions.find((p) => p.claim_id === choice);
-    const using = picked ? site(picked.domain) : "both values";
-    const applyOff = locked || stale || !preview || !count;
-    const applyTitle = applied ? "Already applied" : stale ? "Re-run the check first" : !count ? "The report already uses this source" : `Rewrite ${count} sentence${count === 1 ? "" : "s"} using ${using}`;
+    const using = picked ? site(picked.domain) : `${keep} values`;
+    // no re-check needed first: an option whose sentences no longer match the report counts 0 changes
+    const applyOff = locked || !preview || !count;
+    const current = applied && choice === item.applied_choice && !count;  // what the report already says
+    const appliedWith = item.positions.find((p) => p.claim_id === item.applied_choice);
+    const appliedName = appliedWith ? site(appliedWith.domain) : `${keep} values`;
+    const applyTitle = !count ? "The report already says this" : `Rewrite ${count} sentence${count === 1 ? "" : "s"} using ${using}`;
     const leads = (item.leads || []).length ? `<div class="cf-leads"><span class="hint">Search for the original data</span>${item.leads.map((lead) => {
       const side = item.positions.find((p) => p.claim_id === lead.supports);
       return `<div class="cf-lead"><a href="${esc(lead.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(lead.title) || lead.domain)}</a>
@@ -774,14 +782,14 @@
     return `<article class="card cf-card ${item.dismissed ? "is-dismissed" : ""} ${applied ? "is-applied" : ""}" id="cf-${id}" data-cf-card="${id}" tabindex="-1" aria-labelledby="cf-t-${id}">
       <div class="cf-head"><span class="cf-id">${item.label}</span><h4 class="cf-topic" id="cf-t-${id}">${esc(item.topic)}</h4></div>
       ${also.length ? `<p class="hint cf-also">Also in: ${also.map(esc).join(", ")}</p>` : ""}
-      <p class="cf-guide">${applied ? `Applied using ${esc(using)}.` : GUIDE[item.resolution] || ""}</p>
+      <p class="cf-guide">${applied ? `Applied using ${esc(appliedName)}. You can pick another source and apply again.` : (GUIDE[item.resolution] ? GUIDE[item.resolution](keep) : "")}</p>
       <fieldset class="cf-opts"><legend class="visually-hidden">Which source should the report use for ${esc(item.topic)}?</legend>
         ${item.positions.map(sourceOption).join("")}${both}</fieldset>
-      ${preview && !item.dismissed ? `<div class="cf-wording"><span class="hint">${applied ? "The report now says" : count ? `After applying, ${count} sentence${count === 1 ? "" : "s"} will read` : "The report already says this"}</span><p>${esc(preview)}</p></div>` : ""}
+      ${preview && !item.dismissed ? `<div class="cf-wording"><span class="hint">${current || !count ? "The report now says" : `After applying, ${count} sentence${count === 1 ? "" : "s"} will read`}</span><p>${esc(preview)}</p></div>` : ""}
       ${leads}
       <div class="cf-actions">
         ${item.dismissed ? `<button type="button" class="btn small" data-cf-restore="${id}">Restore</button>` : `
-        <button type="button" class="btn small primary" data-cf-apply="${id}" ${applyOff ? "disabled" : ""} title="${esc(applyTitle)}">${busy === "apply" ? "Applying…" : applied ? "Applied" : "Apply"}</button>
+        <button type="button" class="btn small primary" data-cf-apply="${id}" ${applyOff ? "disabled" : ""} title="${esc(applyTitle)}">${busy === "apply" ? "Applying…" : current || (applied && !count) ? "Applied" : "Apply"}</button>
         ${item.resolution === "ESCALATE" && !applied ? `<button type="button" class="btn small" data-cf-find="${id}" ${busy ? "disabled" : ""}>${busy === "find" ? "Searching…" : "Find original data"}</button>` : ""}
         ${applied ? "" : `<button type="button" class="btn small" data-cf-dismiss="${id}" ${busy ? "disabled" : ""}>Dismiss</button>`}`}
       </div></article>`;

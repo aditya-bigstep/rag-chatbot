@@ -848,6 +848,28 @@ def wording_for(item: dict[str, Any], choice: str) -> str:
     return f"{head}: {side['value']}{when}, according to {site(side['domain'])}."
 
 
+def _source_patches(
+    report: dict[str, Any], item: dict[str, Any], live: list[dict[str, Any]], winner: dict[str, Any], wording: str
+) -> list[dict[str, Any]]:
+    """Edits for one picked source: every sentence that does not already state its value says `wording`,
+    citing that source. A section never ends up saying the same sentence twice: a second copy is removed."""
+    said: dict[str, set[str]] = {}
+    for ref in live:
+        if _keeps(item, winner, ref):
+            said.setdefault(ref["section_id"], set()).add(flat(ref["text"]))
+    patches = []
+    for ref in live:
+        if _keeps(item, winner, ref):
+            continue
+        seen = said.setdefault(ref["section_id"], set())
+        if flat(wording) in seen:
+            patches.append(_edit(report, item, ref, None, []))
+        else:
+            patches.append(_edit(report, item, ref, wording, [winner]))
+            seen.add(flat(wording))
+    return patches
+
+
 def patches_for(report: dict[str, Any], item: dict[str, Any], choice: str | None = None) -> list[dict[str, Any]]:
     """The sentence edits that apply a conflict. Each one names the sentence it replaces (by index AND text, so
     a stale result never edits the wrong sentence), the new wording and the sources it cites.
@@ -873,7 +895,7 @@ def patches_for(report: dict[str, Any], item: dict[str, Any], choice: str | None
     patches = []
     if choice != BOTH:
         winner = next(p for p in positions if p["claim_id"] == choice)
-        patches = [_edit(report, item, ref, wording, [winner]) for ref in live if not _keeps(item, winner, ref)]
+        patches = _source_patches(report, item, live, winner, wording)
     elif live:
         first = live[0]
         patches = [_edit(report, item, first, wording, positions)]
@@ -882,6 +904,30 @@ def patches_for(report: dict[str, Any], item: dict[str, Any], choice: str | None
     if not patches:
         raise ValueError("The report already says this, or it changed since the check. Nothing to apply.")
     return patches
+
+
+def after_apply(item: dict[str, Any], patches: list[dict[str, Any]]) -> dict[str, Any]:
+    """The conflict as the report reads once `patches` are applied: each sentence reference points at its new
+    text, removed sentences are dropped and later sentences of that section move up. This lets the user pick a
+    different source afterwards and rewrite the same sentences again."""
+    new_text = {(p["section_id"], p["claim_index"]): p["new_text"] for p in patches}
+    removed: dict[str, list[int]] = {}
+    for patch in patches:
+        if patch["new_text"] is None:
+            removed.setdefault(patch["section_id"], []).append(patch["claim_index"])
+
+    def moved(ref: dict[str, Any]) -> dict[str, Any] | None:
+        key = _key(ref)
+        if key in new_text and new_text[key] is None:
+            return None
+        shift = sum(1 for index in removed.get(ref["section_id"], []) if index < ref["claim_index"])
+        return {**ref, "claim_index": ref["claim_index"] - shift, "text": new_text.get(key) or ref["text"]}
+
+    positions = [
+        {**side, "sentences": [ref for ref in map(moved, side["sentences"]) if ref is not None]}
+        for side in item["positions"]
+    ]
+    return {**item, "positions": positions}
 
 
 def options_for(report: dict[str, Any], item: dict[str, Any]) -> list[dict[str, Any]]:

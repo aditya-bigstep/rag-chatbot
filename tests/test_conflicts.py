@@ -29,6 +29,7 @@ from app.research.conflict_trust import WEIGHTS, domain_kind, named_as_owner, re
 from app.research.conflict_values import grounded, parse_period, parse_value, same_value
 from app.research.conflicts import (
     BOTH,
+    after_apply,
     choices_for,
     default_choice,
     options_for,
@@ -40,7 +41,7 @@ from app.research.deps import Deps
 from app.research.llm_json import with_backoff
 from app.research.render import report_markdown
 from app.research.schemas import ConflictResult
-from app.research.service import ResearchService
+from app.research.service import ResearchService, stable_labels
 from app.research.usage import BudgetExceeded
 from evals.conflict_cases import CASES, ScriptedConflictLLM, build_report, run_case, score_cases
 from tests.fakes import HashEmbedder
@@ -473,9 +474,11 @@ def test_apply_rewrites_only_the_conflicting_sentence(tmp_path: Path) -> None:
     after = _wait(service, report["id"], "ready")
 
     section = after["sections"][sid]
-    assert [c["text"] for c in section["claims"]] == [SENTENCES[0], item["report_wording"]]
+    # the resolved wording is the ONS sentence itself, so the blog's sentence is removed rather than repeated
+    assert item["report_wording"] == SENTENCES[0]
+    assert [c["text"] for c in section["claims"]] == [SENTENCES[0]]
     ons = next(s for s, src in after["sources"].items() if src["domain"] == "ons.gov.uk")
-    assert section["claims"][1]["source_ids"] == [ons]  # the fixed sentence cites the winning source
+    assert section["claims"][0]["source_ids"] == [ons]
     assert all(sid_ in after["numbers"] for c in section["claims"] for sid_ in c["source_ids"])
     assert section["version"] == report["sections"][sid]["version"] + 1
     assert after["history"][-1]["request"].startswith("Apply conflict C1")
@@ -483,6 +486,20 @@ def test_apply_rewrites_only_the_conflicting_sentence(tmp_path: Path) -> None:
     assert len(llm.conflict.calls) == calls  # applying needs no LLM call
     view = after["conflicts"]
     assert view["stale"] is True and view["items"][0]["applied_at"]
+
+    # the user changes their mind: the conflict is still listed after the re-check (the report now states one
+    # value, so it is not detected again) and the other source can be applied over the first fix
+    view = service.run_conflicts(report["id"], {"kind": "all"})
+    [kept] = view["items"]
+    assert kept["conflict_id"] == item["conflict_id"] and kept["applied_choice"] == item["winning_claim_id"]
+    blog = next(p for p in kept["positions"] if p["claim_id"] != item["winning_claim_id"])
+    assert next(o for o in kept["options"] if o["choice"] == item["winning_claim_id"])["changes"] == 0
+    assert next(o for o in kept["options"] if o["choice"] == blog["claim_id"])["changes"] == 1
+    service.apply_conflict(report["id"], item["conflict_id"], blog["claim_id"])
+    again = _wait(service, report["id"], "ready")
+    [claim] = again["sections"][sid]["claims"]
+    assert blog["value"] in claim["text"] and claim["source_ids"] == [blog["source_id"]]
+    assert again["conflicts"]["items"][0]["applied_choice"] == blog["claim_id"]
 
 
 # ------------------------------------------------------------------------------------------------ user's pick
@@ -503,8 +520,8 @@ def test_the_user_can_apply_any_source_not_only_the_recommended_one() -> None:
     assert [(p["section_id"], p["claim_index"]) for p in patches] == [
         (s["section_id"], s["claim_index"]) for s in winner["sentences"]
     ]
-    assert all(p["new_text"] == loser["sentences"][0]["text"] for p in patches)
-    assert all(p["source_ids"] == [loser["source_id"]] for p in patches)
+    # the picked source's own sentence is already in that section, so the other one is removed, not duplicated
+    assert all(p["new_text"] is None for p in patches)
     assert wording_for(item, loser["claim_id"]) == loser["sentences"][0]["text"]
 
     with pytest.raises(ValueError):
@@ -571,6 +588,33 @@ def test_a_sentence_citing_both_sources_is_judged_by_its_figure() -> None:
     ref["text"] = both
     options = {o["choice"]: o for o in options_for(report, item)}
     assert options["ka"]["changes"] == 1 and options["kb"]["changes"] == 1
+
+
+def test_after_apply_points_the_conflict_at_the_new_sentences() -> None:
+    def ref(index: int, text: str, section: str = "s1") -> dict[str, Any]:
+        return {"section_id": section, "claim_index": index, "text": text}
+
+    item = {
+        "positions": [
+            {"claim_id": "ka", "sentences": [ref(0, "A says 10."), ref(3, "Later A says 10.")]},
+            {"claim_id": "kb", "sentences": [ref(1, "B says 20."), ref(2, "B again: 20."), ref(0, "Other.", "s2")]},
+        ]
+    }
+    patches = [
+        {"section_id": "s1", "claim_index": 1, "new_text": "Both: 10 and 20."},
+        {"section_id": "s1", "claim_index": 2, "new_text": None},
+    ]
+    moved = after_apply(item, patches)
+    a, b = (p["sentences"] for p in moved["positions"])
+    assert a == [ref(0, "A says 10."), ref(2, "Later A says 10.")]  # index 3 moves up past the removed one
+    assert b == [ref(1, "Both: 10 and 20."), ref(0, "Other.", "s2")]  # other sections are untouched
+
+
+def test_a_conflict_keeps_its_label_across_re_checks() -> None:
+    earlier = {"cf-a": {"label": "C2"}, "cf-b": {"label": "C1"}}
+    items = [{"conflict_id": "cf-new"}, {"conflict_id": "cf-a"}, {"conflict_id": "cf-new2"}, {"conflict_id": "cf-b"}]
+    stable_labels(items, earlier)
+    assert [i["label"] for i in items] == ["C3", "C2", "C4", "C1"]
 
 
 def test_apply_with_a_choice_records_it_and_rejects_unknown_ones(seeded: Any) -> None:

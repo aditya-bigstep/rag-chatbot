@@ -725,7 +725,6 @@ table.runs th { color: var(--muted); font-weight: 400; }
 .cf-group-title a:hover { text-decoration: underline; }
 .cf-group-title .pill { flex: none; }
 .cf-group .cf-card + .cf-card { margin-top: 8px; }
-.cf-card.is-applied { opacity: 0.8; }
 .cf-head { display: flex; align-items: baseline; gap: 8px; }
 .cf-head .cf-topic { margin: 0; }
 .cf-also { margin: 4px 0 0; font-size: 12px; }

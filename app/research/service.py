@@ -18,7 +18,15 @@ from app.research import events
 from app.research.analysis import AnalysisGraph, report_fingerprint
 from app.research.conflict_trust import domain_kind
 from app.research.conflict_values import numbers_in
-from app.research.conflicts import ConflictGraph, default_choice, flat, options_for, patches_for, run_key
+from app.research.conflicts import (
+    ConflictGraph,
+    after_apply,
+    default_choice,
+    flat,
+    options_for,
+    patches_for,
+    run_key,
+)
 from app.research.deps import Deps
 from app.research.graph import ResearchGraph
 from app.research.kb import remove_report, sync_report
@@ -50,6 +58,23 @@ def conflict_store(report: dict[str, Any]) -> dict[str, Any]:
         "cache": stored.get("cache", {}),
         "stats": stored.get("stats", {}),
     }
+
+
+def stable_labels(items: list[dict[str, Any]], earlier: dict[str, dict[str, Any]]) -> None:
+    """A conflict keeps its label (C1, C2 ...) across re-checks, so the one the user just applied does not turn
+    into another number; only conflicts found for the first time get new numbers."""
+    used: set[str] = set()
+    for item in items:
+        label = earlier.get(item["conflict_id"], {}).get("label", "")
+        item["label"] = label if label and label not in used else ""
+        used.add(item["label"])
+    number = 1
+    for item in items:
+        if not item["label"]:
+            while f"C{number}" in used:
+                number += 1
+            item["label"] = f"C{number}"
+            used.add(item["label"])
 
 
 def conflict_view(report: dict[str, Any]) -> dict[str, Any]:
@@ -266,6 +291,11 @@ class ResearchService:
                     "leads": kept.get("leads", []),
                 }
             )
+        # An applied conflict is usually not found again (the report now states one value), but the user may
+        # still want to switch to another source: keep it, pointing at the sentences the fix wrote.
+        found = {item["conflict_id"] for item in items}
+        items += [item for item in record["items"] if item.get("applied_at") and item["conflict_id"] not in found]
+        stable_labels(items, earlier)
         stats = result.get("stats", {})
         run = {
             "kind": "conflicts",
@@ -317,12 +347,12 @@ class ResearchService:
         choice = choice or default_choice(item)
         patches = patches_for(report, item, choice)
         picked = next((p for p in item["positions"] if p["claim_id"] == choice), None)
-        using = f" using {picked['domain']}" if picked else " keeping both values"
+        keep = "all" if len(item["positions"]) > 2 else "both"
+        using = f" using {picked['domain']}" if picked else f" keeping {keep} values"
         with self.store.lock:
             fresh = self.store.get(report_id)
             record, item = self._conflict(fresh, conflict_id)
-            item["applied_at"] = utc_now()
-            item["applied_choice"] = choice
+            item.update(after_apply(item, patches), applied_at=utc_now(), applied_choice=choice)
             self.store.update(report_id, conflicts=record, status="revising")
         answer = {
             "text": f"Apply conflict {item['label']}{using}: {item['topic']}",
