@@ -1,0 +1,815 @@
+{
+ "config": {
+  "verify": false,
+  "retrieval": "dense",
+  "sections": 3,
+  "model": "gemini-3.5-flash-lite",
+  "judge": "gpt-4o-mini"
+ },
+ "topics": [
+  {
+   "topic": "State of electric two-wheelers in India",
+   "system": {
+    "latency_seconds": 15.1,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3744,
+    "output_tokens": 989,
+    "cost_usd": 0.00336
+   },
+   "report": {
+    "sentences": 29,
+    "sources": 8,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.92,
+    "groundedness": 0.793,
+    "hallucination_rate": 0.207,
+    "uncited_sentences": 4,
+    "coverage": 1.0,
+    "source_diversity": 0.875,
+    "top_domain_share": 0.25,
+    "readability": 0.6,
+    "readability_comment": "The report presents relevant information but lacks seamless transitions and clarity in some sections.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.25,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "How has the electric two-wheeler market in India evolved over the past decade?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "How do the total cost of ownership (TCO) and running costs of electric two-wheelers compare to internal combustion engine (ICE) counterparts in India?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Solid-state batteries: where the technology stands",
+   "system": {
+    "latency_seconds": 23.0,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3581,
+    "output_tokens": 837,
+    "cost_usd": 0.00305
+   },
+   "report": {
+    "sentences": 32,
+    "sources": 8,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.844,
+    "groundedness": 0.844,
+    "hallucination_rate": 0.156,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.125,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents ideas clearly, though some sections could be more concise.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 0.5,
+    "answer_relevancy": 0.5,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 0.5,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What is a solid-state battery and how does it differ fundamentally from conventional lithium-ion batteries?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "Which companies and startups are leading the development of solid-state batteries for commercial vehicles?",
+      "answerable": true,
+      "faithful": false,
+      "relevant": false,
+      "refused": true,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Remote work and productivity: what studies show",
+   "system": {
+    "latency_seconds": 17.9,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3789,
+    "output_tokens": 850,
+    "cost_usd": 0.00317
+   },
+   "report": {
+    "sentences": 32,
+    "sources": 9,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.8,
+    "groundedness": 0.75,
+    "hallucination_rate": 0.25,
+    "uncited_sentences": 2,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.111,
+    "readability": 0.6,
+    "readability_comment": "The report presents relevant information but lacks coherence and clear transitions between sections.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "How has the perception and measurement of remote work productivity evolved from pre-pandemic baselines to the present?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "How do objective output metrics (e.g., lines of code, sales volume, task completion) compare between fully remote, hybrid, and in-office workers?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Microplastics and human health",
+   "system": {
+    "latency_seconds": 25.1,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3451,
+    "output_tokens": 713,
+    "cost_usd": 0.00279
+   },
+   "report": {
+    "sentences": 32,
+    "sources": 11,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.783,
+    "groundedness": 0.562,
+    "hallucination_rate": 0.438,
+    "uncited_sentences": 9,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.091,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents ideas clearly, though some sections could be more concise.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.25,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What are microplastics and how do they enter the human body?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What organs and tissues have microplastics been detected in recently?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "The global semiconductor supply chain",
+   "system": {
+    "latency_seconds": 20.1,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3326,
+    "output_tokens": 919,
+    "cost_usd": 0.00304
+   },
+   "report": {
+    "sentences": 35,
+    "sources": 10,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 1.0,
+    "groundedness": 1.0,
+    "hallucination_rate": 0.0,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.1,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents ideas clearly, though some sections could be more concise.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 0.0,
+    "answer_relevancy": 0.0,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 0.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What is the historical evolution of the global semiconductor supply chain from localized manufacturing to extreme geographic specialization?",
+      "answerable": true,
+      "faithful": false,
+      "relevant": false,
+      "refused": true,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "How do the roles and capabilities of key regions (such as Taiwan, South Korea, the United States, and Europe) differ across design, manufacturing, and packaging?",
+      "answerable": true,
+      "faithful": false,
+      "relevant": false,
+      "refused": true,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Adoption of UPI digital payments in India",
+   "system": {
+    "latency_seconds": 19.6,
+    "search_calls": 6,
+    "pages_read": 11,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3725,
+    "output_tokens": 937,
+    "cost_usd": 0.00327
+   },
+   "report": {
+    "sentences": 33,
+    "sources": 11,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.848,
+    "groundedness": 0.848,
+    "hallucination_rate": 0.152,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 0.909,
+    "top_domain_share": 0.182,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents information clearly, though some sections could benefit from tighter connections.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What is the Unified Payments Interface (UPI) and how was it developed in India?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What are the current transaction volumes and market penetration rates of UPI in India?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Intermittent fasting: evidence for health benefits",
+   "system": {
+    "latency_seconds": 26.3,
+    "search_calls": 6,
+    "pages_read": 11,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3534,
+    "output_tokens": 817,
+    "cost_usd": 0.00299
+   },
+   "report": {
+    "sentences": 31,
+    "sources": 8,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.871,
+    "groundedness": 0.871,
+    "hallucination_rate": 0.129,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 0.875,
+    "top_domain_share": 0.25,
+    "readability": 0.6,
+    "readability_comment": "The report presents relevant information but could benefit from clearer connections between sections.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 0.5,
+    "answer_relevancy": 0.5,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 0.5,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What are the primary physiological protocols of intermittent fasting (e.g., 16:8, 5:2, alternate-day fasting)?",
+      "answerable": true,
+      "faithful": false,
+      "relevant": false,
+      "refused": true,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "How do intermittent fasting regimens compare to continuous calorie restriction in terms of weight loss and body composition?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Small modular nuclear reactors",
+   "system": {
+    "latency_seconds": 25.2,
+    "search_calls": 6,
+    "pages_read": 11,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3819,
+    "output_tokens": 1026,
+    "cost_usd": 0.00345
+   },
+   "report": {
+    "sentences": 37,
+    "sources": 11,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.914,
+    "groundedness": 0.865,
+    "hallucination_rate": 0.135,
+    "uncited_sentences": 2,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.091,
+    "readability": 0.6,
+    "readability_comment": "The report presents relevant information but lacks coherence and clarity in some sections.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.5,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What are small modular reactors (SMRs) and how do they differ from traditional nuclear power plants?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "How do light-water SMRs compare to advanced non-light-water designs (e.g., molten salt, high-temperature gas) in terms of efficiency and safety?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Impact of generative AI on software development jobs",
+   "system": {
+    "latency_seconds": 19.7,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3661,
+    "output_tokens": 944,
+    "cost_usd": 0.00325
+   },
+   "report": {
+    "sentences": 36,
+    "sources": 9,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.833,
+    "groundedness": 0.833,
+    "hallucination_rate": 0.167,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.111,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents ideas clearly, though some sections could be more concise.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "How has the role of software developers evolved alongside the introduction of AI coding assistants?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "How do productivity, code quality, and time-to-market differ between traditional development and AI-assisted workflows?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Green hydrogen as an energy source",
+   "system": {
+    "latency_seconds": 21.4,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3393,
+    "output_tokens": 955,
+    "cost_usd": 0.00313
+   },
+   "report": {
+    "sentences": 35,
+    "sources": 11,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.914,
+    "groundedness": 0.914,
+    "hallucination_rate": 0.086,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.091,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents information clearly, though some sections could benefit from tighter connections.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.375,
+    "answered_rate": 1.0,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What is green hydrogen and how is it produced through water electrolysis?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "How does green hydrogen differ from grey, blue, and pink hydrogen in terms of carbon emissions and production methods?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "Urban air pollution in Delhi",
+   "system": {
+    "latency_seconds": 26.4,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 3660,
+    "output_tokens": 891,
+    "cost_usd": 0.00317
+   },
+   "report": {
+    "sentences": 33,
+    "sources": 11,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.848,
+    "groundedness": 0.848,
+    "hallucination_rate": 0.152,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.091,
+    "readability": 0.6,
+    "readability_comment": "The report presents relevant information but lacks some coherence and clarity in connecting ideas.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 1.0,
+    "answer_relevancy": 1.0,
+    "context_recall": 1.0,
+    "context_precision": 0.5,
+    "answered_rate": 0.5,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What are the primary sources of urban air pollution in Delhi?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "How do different intervention strategies (such as Odd-Even vehicle rationing, smog towers, and stubble management incentives) compare in effectiveness?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": true,
+      "context_recall": 1.0,
+      "context_precision": 0.5
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  },
+  {
+   "topic": "The four-day work week trials",
+   "system": {
+    "latency_seconds": 21.7,
+    "search_calls": 6,
+    "pages_read": 12,
+    "sentences_removed": 0,
+    "llm_calls": 4,
+    "input_tokens": 4103,
+    "output_tokens": 984,
+    "cost_usd": 0.00353
+   },
+   "report": {
+    "sentences": 35,
+    "sources": 12,
+    "citation_url_valid": 1.0,
+    "citation_supports_claim": 0.886,
+    "groundedness": 0.886,
+    "hallucination_rate": 0.114,
+    "uncited_sentences": 0,
+    "coverage": 1.0,
+    "source_diversity": 1.0,
+    "top_domain_share": 0.083,
+    "readability": 0.8,
+    "readability_comment": "The report is well-structured and presents ideas clearly, though some sections could be more concise.",
+    "empty_sections": 0
+   },
+   "chat": {
+    "questions": 4,
+    "faithfulness": 0.5,
+    "answer_relevancy": 0.5,
+    "context_recall": 1.0,
+    "context_precision": 0.25,
+    "answered_rate": 0.5,
+    "idk_correct": 1.0,
+    "rows": [
+     {
+      "question": "What are the historical origins and core principles of the 100:80:100 model (100% of pay for 80% of time, maintaining 100% productivity)?",
+      "answerable": true,
+      "faithful": true,
+      "relevant": true,
+      "refused": false,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "How do the outcomes of trials in the public sector compare to those in the private sector and non-profit organizations?",
+      "answerable": true,
+      "faithful": false,
+      "relevant": false,
+      "refused": true,
+      "context_recall": 1.0,
+      "context_precision": 0.25
+     },
+     {
+      "question": "What is the boiling point of tungsten?",
+      "answerable": false,
+      "refused": true
+     },
+     {
+      "question": "Who won the football world cup in 1998?",
+      "answerable": false,
+      "refused": true
+     }
+    ]
+   }
+  }
+ ]
+}

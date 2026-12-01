@@ -76,6 +76,8 @@ class Settings:
     research_parallel_sections: int = 2
     research_verify: bool = True
     research_max_llm_calls: int = 40
+    research_synthesis: bool = True  # write an Executive Summary and a Conclusion from the finished sections
+    research_auto_analysis: bool = True  # verify claims and run the analysis once a new report is ready
     research_routing: bool = True  # answer greetings and quick questions directly instead of starting a report
 
     auth_enabled: bool = False  # true = an account is needed for everything except the welcome page
@@ -139,6 +141,8 @@ def load_settings() -> Settings:
         research_verify=_env_bool("RESEARCH_VERIFY", True),
         research_max_llm_calls=_env_int("RESEARCH_MAX_LLM_CALLS", 40),
         research_routing=_env_bool("RESEARCH_ROUTING", True),
+        research_synthesis=_env_bool("RESEARCH_SYNTHESIS", True),
+        research_auto_analysis=_env_bool("RESEARCH_AUTO_ANALYSIS", True),
         auth_enabled=_env_bool("AUTH_ENABLED", False),
         admin_login=os.getenv("ADMIN_LOGIN", "").strip().lower(),
         admin_password=os.getenv("ADMIN_PASSWORD", ""),

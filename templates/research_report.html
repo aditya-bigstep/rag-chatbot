@@ -3,6 +3,7 @@
 {% block title %}{{ topic }} · ResearchPilot{% endblock %}
 {% block head %}
 <script src="{{ url_for('static', path='app/facts.js') }}?v={{ static_v('app/facts.js') }}" defer></script>
+<script src="{{ url_for('static', path='app/insights.js') }}?v={{ static_v('app/insights.js') }}" defer></script>
 <script src="{{ url_for('static', path='app/report.js') }}?v={{ static_v('app/report.js') }}" defer></script>
 {% endblock %}
 {% block body %}
@@ -67,9 +68,10 @@
   <aside class="panel" id="panel" aria-label="Report details">
     <header class="panel-head">
       <div class="panel-tabs" role="tablist">
-        <button class="panel-tab on" data-tab="outline">Outline</button>
+        <button class="panel-tab on" data-tab="outline">Overview</button>
         <button class="panel-tab" data-tab="sources">Sources</button>
         <button class="panel-tab" data-tab="analysis">Analysis</button>
+        <button class="panel-tab" data-tab="conflicts">Conflicts</button>
         <button class="panel-tab" data-tab="chat">Chat</button>
         <button class="panel-tab" data-tab="activity">Activity</button>
       </div>

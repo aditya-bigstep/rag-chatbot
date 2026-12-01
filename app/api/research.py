@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
@@ -16,7 +16,7 @@ from app.models import Message
 from app.research import events
 from app.research.intake import Intake, route_request
 from app.research.render import report_markdown
-from app.research.service import ResearchService
+from app.research.service import ConflictNotFoundError, ResearchService
 from app.research.store import ReportNotFoundError
 from app.storage.json_store import SessionNotFoundError
 
@@ -50,6 +50,25 @@ class Feedback(BaseModel):
     action: str = ""
 
 
+class ConflictToggle(BaseModel):
+    enabled: bool
+
+
+class ConflictRun(BaseModel):
+    scope: Literal["all", "section"] = "all"
+    section_id: str = Field(default="", max_length=40)
+    force: bool = False  # the Re-run button: ignore the cached result
+
+
+class ConflictDismiss(BaseModel):
+    dismissed: bool = True
+
+
+class ConflictApply(BaseModel):
+    # the source the user picked: a side's claim id, or "both"; empty = the recommended pick
+    choice: str = Field(default="", max_length=40)
+
+
 def get_service(request: Request, components: Components = Depends(get_components)) -> ResearchService:
     """The research service. Also checks that the report in the URL belongs to the signed-in user."""
     service = components.research
@@ -69,6 +88,8 @@ def _call(action: Any, *args: Any, **kwargs: Any) -> Any:
         return action(*args, **kwargs)
     except ReportNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Report not found") from None
+    except ConflictNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conflict not found. Run the check again.") from None
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
 
@@ -219,3 +240,62 @@ def export_markdown(report_id: str, service: ResearchService = Depends(get_servi
     report = _call(service.get, report_id)
     headers = {"Content-Disposition": f'attachment; filename="report-{report_id}.md"'}
     return PlainTextResponse(report_markdown(report), media_type="text/markdown", headers=headers)
+
+
+# ---------------------------------------------------------------------------------------------- conflict check
+@router.get("/{report_id}/conflicts")
+def get_conflicts(report_id: str, service: ResearchService = Depends(get_service)) -> dict[str, Any]:
+    """Saved results and the on/off switch. Never runs the check."""
+    return _call(service.conflicts, report_id)
+
+
+@router.put("/{report_id}/conflicts/toggle")
+def toggle_conflicts(
+    report_id: str, body: ConflictToggle, service: ResearchService = Depends(get_service)
+) -> dict[str, Any]:
+    return _call(service.set_conflicts_enabled, report_id, body.enabled)
+
+
+@router.post("/{report_id}/conflicts/run")
+def run_conflicts(report_id: str, body: ConflictRun, service: ResearchService = Depends(get_service)) -> dict[str, Any]:
+    """Run the check for a scope. Same report text and scope = the cached result (no LLM call) unless force."""
+    scope = {"kind": body.scope, "section_id": body.section_id}
+    try:
+        return _call(service.run_conflicts, report_id, scope, body.force)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Conflict check failed: {exc}"[:300]) from None
+
+
+@router.post("/{report_id}/conflicts/{conflict_id}/apply", status_code=status.HTTP_202_ACCEPTED)
+def apply_conflict(
+    report_id: str,
+    conflict_id: str,
+    body: ConflictApply | None = None,
+    service: ResearchService = Depends(get_service),
+) -> dict[str, Any]:
+    """Rewrite only the affected sentences using the source the user picked (a new section version, shown in
+    Activity). No body, or an empty choice, applies the recommended pick."""
+    if len(service.active) >= MAX_ACTIVE_RUNS:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Two reports are already running. Try again shortly.")
+    return _call(service.apply_conflict, report_id, conflict_id, (body.choice if body else "") or None)
+
+
+@router.post("/{report_id}/conflicts/{conflict_id}/find-source")
+def find_conflict_source(
+    report_id: str, conflict_id: str, service: ResearchService = Depends(get_service)
+) -> dict[str, Any]:
+    try:
+        return _call(service.find_primary_source, report_id, conflict_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Search failed: {exc}"[:300]) from None
+
+
+@router.post("/{report_id}/conflicts/{conflict_id}/dismiss")
+def dismiss_conflict(
+    report_id: str, conflict_id: str, body: ConflictDismiss, service: ResearchService = Depends(get_service)
+) -> dict[str, Any]:
+    return _call(service.dismiss_conflict, report_id, conflict_id, body.dismissed)
