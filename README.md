@@ -104,11 +104,13 @@ comparative analysis where the topic compares things), **Conflicting Information
 6. Open the Chat tab, add the report to the knowledge base and ask questions.
 7. The Activity tab shows what each revision changed and what each run cost in time, tokens and calls.
 8. Open the Conflicts tab and switch conflict detection on to find claims and sources that contradict each other
-   (in a section or across sections), for the whole report or one section. Each conflict is
-   settled with the most trustworthy source (scored in code: authority, recency, proximity to the data,
-   corroboration, transparency), reconciled when the figures cover different periods or scopes, or left
-   unresolved / escalated when the evidence is too close or too weak. "Apply to report" rewrites only the
-   affected sentences as a new section version. While the switch is off nothing is checked or highlighted.
+   (in a section or across sections). Conflicts are listed under the section they appear in, and each one shows
+   its sources side by side with their value and trust score (scored in code: authority, recency, proximity to
+   the data, corroboration, transparency). The recommended choice is pre-selected: the most trustworthy source,
+   or "keep both values" when the figures cover different periods or scopes or the evidence is too close. Pick
+   any source (or keep both), check the preview of the new sentence, and "Apply" rewrites only the affected
+   sentences, citing the source you picked, as a new section version. While the switch is off nothing is
+   checked or highlighted.
 
 ## Tests and evals
 

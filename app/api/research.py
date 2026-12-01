@@ -64,6 +64,11 @@ class ConflictDismiss(BaseModel):
     dismissed: bool = True
 
 
+class ConflictApply(BaseModel):
+    # the source the user picked: a side's claim id, or "both"; empty = the recommended pick
+    choice: str = Field(default="", max_length=40)
+
+
 def get_service(request: Request, components: Components = Depends(get_components)) -> ResearchService:
     """The research service. Also checks that the report in the URL belongs to the signed-in user."""
     service = components.research
@@ -275,11 +280,17 @@ def run_conflicts(report_id: str, body: ConflictRun, service: ResearchService = 
 
 
 @router.post("/{report_id}/conflicts/{conflict_id}/apply", status_code=status.HTTP_202_ACCEPTED)
-def apply_conflict(report_id: str, conflict_id: str, service: ResearchService = Depends(get_service)) -> dict[str, Any]:
-    """Rewrite only the affected sentences with the resolved wording (a new section version, shown in Activity)."""
+def apply_conflict(
+    report_id: str,
+    conflict_id: str,
+    body: ConflictApply | None = None,
+    service: ResearchService = Depends(get_service),
+) -> dict[str, Any]:
+    """Rewrite only the affected sentences using the source the user picked (a new section version, shown in
+    Activity). No body, or an empty choice, applies the recommended pick."""
     if len(service.active) >= MAX_ACTIVE_RUNS:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Two reports are already running. Try again shortly.")
-    return _call(service.apply_conflict, report_id, conflict_id)
+    return _call(service.apply_conflict, report_id, conflict_id, (body.choice if body else "") or None)
 
 
 @router.post("/{report_id}/conflicts/{conflict_id}/find-source")

@@ -779,41 +779,119 @@ def _edit(
     }
 
 
-def patches_for(report: dict[str, Any], item: dict[str, Any]) -> list[dict[str, Any]]:
-    """The sentence edits that apply a conflict's resolution. Each one names the sentence it replaces (by index
-    AND text, so a stale result never edits the wrong sentence), the new wording and the sources it cites.
+BOTH = "both"  # the user's choice "keep both values" (the balanced wording)
 
-    RESOLVED: every sentence that states a losing value is replaced by the resolved wording, citing the winner.
-    Others: the first sentence involved becomes the balanced wording citing every side; other sentences of
-    that same section that state one side are removed; other sections are left alone."""
-    wording = item.get("report_wording", "").strip()
+
+def choices_for(item: dict[str, Any]) -> list[str]:
+    """What the user may pick for a conflict: any side's source, or "both" when a balanced wording exists."""
+    options = [side["claim_id"] for side in item["positions"]]
+    if item["resolution"] != "RESOLVED" and item.get("report_wording", "").strip():
+        options.append(BOTH)
+    return options
+
+
+def default_choice(item: dict[str, Any]) -> str:
+    """The recommended pick: the winner when the check resolved it, "both" when they can both be true or the
+    evidence is too close, else the most trusted side (positions are sorted by trust)."""
+    if item["resolution"] == "RESOLVED" and item.get("winning_claim_id"):
+        return str(item["winning_claim_id"])
+    if BOTH in choices_for(item):
+        return BOTH
+    return str(item["positions"][0]["claim_id"])
+
+
+def _key(ref: dict[str, Any]) -> tuple[str, int]:
+    return ref["section_id"], ref["claim_index"]
+
+
+def _states(text: str, side: dict[str, Any]) -> bool | None:
+    """Does a report sentence already state this side's value? Decided by its figures: every number in the value
+    must be in the sentence. None when the value has no number (a direction, a yes/no): then it cannot be told."""
+    figures = numbers_in(side.get("value", ""))
+    return figures <= numbers_in(text) if figures else None
+
+
+def _keeps(item: dict[str, Any], side: dict[str, Any], ref: dict[str, Any]) -> bool:
+    """Should this sentence stay when the user picks `side`? Yes when it already states the picked value and no
+    other side's value. A sentence several sides share (it cites several sources) is judged by its figures, not
+    by who extracted it; a "both values" sentence is rewritten when the user picks one source."""
+    states = _states(ref["text"], side)
+    if states is not None:
+        return states and not any(_states(ref["text"], other) for other in item["positions"] if other is not side)
+    shared = sum(any(_key(s) == _key(ref) for s in p["sentences"]) for p in item["positions"]) > 1
+    return not shared and any(_key(s) == _key(ref) for s in side["sentences"])
+
+
+def wording_for(item: dict[str, Any], choice: str) -> str:
+    """The sentence the report will say for a choice. Nothing new is invented:
+    - "both": the balanced wording the check wrote (numbers already checked against the quotes)
+    - the winner of a RESOLVED conflict: the check's resolved wording
+    - any other source: the report's own sentence that states that source's value (already verified against
+      it); if every such sentence also states another value, a plain sentence built from the value, the topic and
+      the domain (the value's numbers are in the source's verbatim quote)."""
+    if choice == BOTH:
+        return str(item.get("report_wording", "")).strip()
+    side = next(p for p in item["positions"] if p["claim_id"] == choice)
+    if item["resolution"] == "RESOLVED" and choice == item.get("winning_claim_id"):
+        wording = str(item.get("report_wording", "")).strip()
+        if wording:
+            return wording
+    for ref in side["sentences"]:
+        if _keeps(item, side, ref):
+            return str(ref["text"]).strip()
+    if not side.get("value"):
+        return ""
+    topic = str(item.get("topic", "")).strip().rstrip(".")
+    period = side.get("period") or ""
+    when = f" in {period}" if period and period not in topic else ""
+    head = (topic[:1].upper() + topic[1:]) if topic else "The figure"
+    return f"{head}: {side['value']}{when}, according to {site(side['domain'])}."
+
+
+def patches_for(report: dict[str, Any], item: dict[str, Any], choice: str | None = None) -> list[dict[str, Any]]:
+    """The sentence edits that apply a conflict. Each one names the sentence it replaces (by index AND text, so
+    a stale result never edits the wrong sentence), the new wording and the sources it cites.
+
+    `choice` is what the user picked (default: the recommended pick, see `default_choice`):
+    a side's claim id: every sentence involved that does not already state the picked value is replaced by the
+        wording for the picked side, citing only that source.
+    "both": the first sentence involved becomes the balanced wording citing every side; other sentences of
+        that same section that state one side are removed; other sections are left alone."""
+    choice = choice or default_choice(item)
+    if choice not in choices_for(item):
+        raise ValueError("Pick one of the sources listed for this conflict")
+    wording = wording_for(item, choice)
     if not wording:
-        raise ValueError("This conflict has no suggested wording to apply")
+        raise ValueError("This conflict has no wording to apply for that choice")
     positions = item["positions"]
+    order = {entry["id"]: n for n, entry in enumerate(report["outline"])}
+    refs = sorted(
+        {_key(s): s for p in positions for s in p["sentences"]}.values(),
+        key=lambda s: (order.get(s["section_id"], 99), s["claim_index"]),
+    )
+    live = [ref for ref in refs if _is_current(report, ref)]
     patches = []
-    if item["resolution"] == "RESOLVED":
-        winner = next(p for p in positions if p["claim_id"] == item["winning_claim_id"])
-        keep = {(s["section_id"], s["claim_index"]) for s in winner["sentences"]}
-        refs = [
-            ref
-            for side in positions
-            if side is not winner
-            for ref in side["sentences"]
-            if (ref["section_id"], ref["claim_index"]) not in keep
-        ]
-        patches = [_edit(report, item, ref, wording, [winner]) for ref in refs if _is_current(report, ref)]
-    else:
-        order = {entry["id"]: n for n, entry in enumerate(report["outline"])}
-        refs = sorted(
-            {(s["section_id"], s["claim_index"]): s for p in positions for s in p["sentences"]}.values(),
-            key=lambda s: (order.get(s["section_id"], 99), s["claim_index"]),
-        )
-        live = [ref for ref in refs if _is_current(report, ref)]
-        if live:
-            first = live[0]
-            patches = [_edit(report, item, first, wording, positions)]
-            same_section = [ref for ref in live[1:] if ref["section_id"] == first["section_id"]]
-            patches += [_edit(report, item, ref, None, []) for ref in same_section]
+    if choice != BOTH:
+        winner = next(p for p in positions if p["claim_id"] == choice)
+        patches = [_edit(report, item, ref, wording, [winner]) for ref in live if not _keeps(item, winner, ref)]
+    elif live:
+        first = live[0]
+        patches = [_edit(report, item, first, wording, positions)]
+        same_section = [ref for ref in live[1:] if ref["section_id"] == first["section_id"]]
+        patches += [_edit(report, item, ref, None, []) for ref in same_section]
     if not patches:
-        raise ValueError("The report changed since this check, so there is nothing to apply. Run the check again.")
+        raise ValueError("The report already says this, or it changed since the check. Nothing to apply.")
     return patches
+
+
+def options_for(report: dict[str, Any], item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every choice the user can make for a conflict, with the sentence the report would say and how many
+    sentences Apply would change (0: the report already says it, or the sentences changed since the check)."""
+    options = []
+    for choice in choices_for(item):
+        try:
+            changes = len(patches_for(report, item, choice))
+        except ValueError:
+            changes = 0
+        options.append({"choice": choice, "wording": wording_for(item, choice), "changes": changes})
+    return options

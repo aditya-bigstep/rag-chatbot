@@ -18,7 +18,7 @@ from app.research import events
 from app.research.analysis import AnalysisGraph, report_fingerprint
 from app.research.conflict_trust import domain_kind
 from app.research.conflict_values import numbers_in
-from app.research.conflicts import ConflictGraph, flat, patches_for, run_key
+from app.research.conflicts import ConflictGraph, default_choice, flat, options_for, patches_for, run_key
 from app.research.deps import Deps
 from app.research.factcheck import FactCheckGraph, new_record, verification_view
 from app.research.graph import ResearchGraph
@@ -66,12 +66,16 @@ def conflict_view(report: dict[str, Any]) -> dict[str, Any]:
         for sid in item["sections"]:
             per_section[sid] = per_section.get(sid, 0) + 1
     stale = bool(record["checked_at"]) and record["key"] != run_key(report, record["scope"])
+    # the choices the user can pick from, each with the sentence it would write and how many it changes
+    items = [
+        {**item, "recommended": default_choice(item), "options": options_for(report, item)} for item in record["items"]
+    ]
     return {
         "enabled": record["enabled"],
         "scope": record["scope"],
         "checked_at": record["checked_at"],
         "stale": stale,
-        "items": record["items"],
+        "items": items,
         "summary": {"total": len(live), "dismissed": len(record["items"]) - len(live), **counts},
         "per_section": per_section,
         "stats": record["stats"],
@@ -288,6 +292,7 @@ class ResearchService:
                     **item,
                     "dismissed": kept.get("dismissed", False),
                     "applied_at": kept.get("applied_at"),
+                    "applied_choice": kept.get("applied_choice"),
                     "leads": kept.get("leads", []),
                 }
             )
@@ -331,20 +336,29 @@ class ResearchService:
             report = self.store.update(report_id, conflicts=record)
         return conflict_view(report)
 
-    def apply_conflict(self, report_id: str, conflict_id: str) -> dict[str, Any]:
-        """Rewrite only the sentences the conflict is about, through the normal revision path: the graph's
-        feedback step, then the section worker in "patch" mode. Each touched section gets a new version and the
-        change shows in Activity like any other revision."""
+    def apply_conflict(self, report_id: str, conflict_id: str, choice: str | None = None) -> dict[str, Any]:
+        """Rewrite only the sentences the conflict is about, using the source the user picked (`choice`: a
+        side's claim id, or "both"; default: the recommended pick). Runs through the normal revision path: the
+        graph's feedback step, then the section worker in "patch" mode. Each touched section gets a new version
+        and the change shows in Activity like any other revision."""
         self._expect(report_id, "ready")
         report = self.store.get(report_id)
         record, item = self._conflict(report, conflict_id)
-        patches = patches_for(report, item)
+        choice = choice or default_choice(item)
+        patches = patches_for(report, item, choice)
+        picked = next((p for p in item["positions"] if p["claim_id"] == choice), None)
+        using = f" using {picked['domain']}" if picked else " keeping both values"
         with self.store.lock:
             fresh = self.store.get(report_id)
             record, item = self._conflict(fresh, conflict_id)
             item["applied_at"] = utc_now()
+            item["applied_choice"] = choice
             self.store.update(report_id, conflicts=record, status="revising")
-        answer = {"text": f"Apply conflict {item['label']}: {item['topic']}", "action": "patch", "patches": patches}
+        answer = {
+            "text": f"Apply conflict {item['label']}{using}: {item['topic']}",
+            "action": "patch",
+            "patches": patches,
+        }
         self._submit(report_id, Command(resume=answer), "conflict_fix")
         return {"status": "revising", "sections": sorted({p["section_id"] for p in patches})}
 

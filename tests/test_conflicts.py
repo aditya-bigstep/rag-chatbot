@@ -27,7 +27,15 @@ from app.deps import Components
 from app.main import create_app
 from app.research.conflict_trust import WEIGHTS, domain_kind, named_as_owner, recency, score_position
 from app.research.conflict_values import grounded, parse_period, parse_value, same_value
-from app.research.conflicts import verbatim
+from app.research.conflicts import (
+    BOTH,
+    choices_for,
+    default_choice,
+    options_for,
+    patches_for,
+    verbatim,
+    wording_for,
+)
 from app.research.deps import Deps
 from app.research.llm_json import with_backoff
 from app.research.render import report_markdown
@@ -477,6 +485,104 @@ def test_apply_rewrites_only_the_conflicting_sentence(tmp_path: Path) -> None:
     assert view["stale"] is True and view["items"][0]["applied_at"]
 
 
+# ------------------------------------------------------------------------------------------------ user's pick
+def test_the_user_can_apply_any_source_not_only_the_recommended_one() -> None:
+    case = CASE["official_report_vs_blog"]
+    report = build_report(case)
+    [item], _, _ = run_case(case)
+    winner = next(p for p in item["positions"] if p["claim_id"] == item["winning_claim_id"])
+    loser = next(p for p in item["positions"] if p is not winner)
+    assert default_choice(item) == winner["claim_id"]
+    assert choices_for(item) == [p["claim_id"] for p in item["positions"]]  # resolved: no "keep both" option
+
+    # no choice = the recommended source, exactly as before
+    assert patches_for(report, item) == patches_for(report, item, winner["claim_id"])
+
+    # picking the other source rewrites the winner's sentences instead, with that source's own verified sentence
+    patches = patches_for(report, item, loser["claim_id"])
+    assert [(p["section_id"], p["claim_index"]) for p in patches] == [
+        (s["section_id"], s["claim_index"]) for s in winner["sentences"]
+    ]
+    assert all(p["new_text"] == loser["sentences"][0]["text"] for p in patches)
+    assert all(p["source_ids"] == [loser["source_id"]] for p in patches)
+    assert wording_for(item, loser["claim_id"]) == loser["sentences"][0]["text"]
+
+    with pytest.raises(ValueError):
+        patches_for(report, item, "both")  # only offered when a balanced wording exists
+    with pytest.raises(ValueError):
+        patches_for(report, item, "k-not-a-side")
+
+
+def test_keep_both_is_offered_and_recommended_when_both_can_be_true() -> None:
+    case = CASE["date_scope_difference"]
+    [item], _, _ = run_case(case)
+    assert item["resolution"] == "RECONCILED"
+    assert default_choice(item) == BOTH and BOTH in choices_for(item)
+    patches = patches_for(build_report(case), item, BOTH)
+    assert patches[0]["new_text"] == item["report_wording"]
+    assert sorted(patches[0]["source_ids"]) == sorted(p["source_id"] for p in item["positions"])
+
+
+def test_a_sentence_citing_both_sources_is_judged_by_its_figure() -> None:
+    """One report sentence cites both sources but states only one value (42.3%). Picking that value changes
+    nothing; picking the other (56%) must rewrite that sentence, with a sentence that states 56%."""
+    text = "North America held 42.3% of the market in 2025."
+    ref = {"section_id": "s1", "claim_index": 0, "text": text}
+    report = {
+        "outline": [{"id": "s1", "title": "Regions"}],
+        "sections": {"s1": {"claims": [{"text": text, "source_ids": ["a", "b"]}], "evidence": []}},
+        "sources": {"a": {"domain": "a.example"}, "b": {"domain": "www.b.example"}},
+    }
+
+    def side(cid: str, src: str, value: str, trust: float) -> dict[str, Any]:
+        quote = f"North America accounted for {value} in 2025."
+        domain = report["sources"][src]["domain"]
+        return {
+            "claim_id": cid,
+            "source_id": src,
+            "domain": domain,
+            "value": value,
+            "period": "2025",
+            "quote": quote,
+            "sentences": [ref],
+            "trust": {"total": trust},
+        }
+
+    item = {
+        "label": "C1",
+        "topic": "North America market share",
+        "resolution": "RESOLVED",
+        "winning_claim_id": "ka",
+        "report_wording": text,
+        "positions": [side("ka", "a", "42.3%", 0.52), side("kb", "b", "56%", 0.27)],
+    }
+    options = {o["choice"]: o for o in options_for(report, item)}
+    assert options["ka"]["changes"] == 0  # the report already says 42.3%
+    assert options["kb"]["changes"] == 1
+    assert options["kb"]["wording"] == "North America market share: 56% in 2025, according to b.example."
+    [patch] = patches_for(report, item, "kb")
+    assert patch["old_text"] == text and patch["source_ids"] == ["b"]
+    with pytest.raises(ValueError):
+        patches_for(report, item, "ka")  # nothing to change
+
+    # a sentence that states both values (an earlier "keep both" fix) is rewritten for either pick
+    both = "North America held 56% according to b.example, while a.example puts it at 42.3%."
+    report["sections"]["s1"]["claims"][0]["text"] = both
+    ref["text"] = both
+    options = {o["choice"]: o for o in options_for(report, item)}
+    assert options["ka"]["changes"] == 1 and options["kb"]["changes"] == 1
+
+
+def test_apply_with_a_choice_records_it_and_rejects_unknown_ones(seeded: Any) -> None:
+    service, _, report_id = seeded
+    service.set_conflicts_enabled(report_id, True)
+    [item] = service.run_conflicts(report_id, {"kind": "all"})["items"]
+    with pytest.raises(ValueError):
+        service.apply_conflict(report_id, item["conflict_id"], "k-not-a-side")
+    assert service.store.get(report_id)["status"] == "ready"  # a bad pick changes nothing
+    assert not service.conflicts(report_id)["items"][0].get("applied_at")
+
+
 # ------------------------------------------------------------------------------------------------ HTTP API
 @pytest.fixture()
 def api(settings: Settings, tmp_path: Path) -> Iterator[tuple[TestClient, ScriptedConflictLLM, str]]:
@@ -511,5 +617,8 @@ def test_conflict_endpoints(api: Any) -> None:
     assert client.post(base + "/run", json={"scope": "section"}).status_code == 409  # no section picked
     assert client.post(base + "/run", json={"scope": "topic", "topic": "AI"}).status_code == 422  # no topic scope
     assert client.post(f"{base}/nope/dismiss", json={}).status_code == 404
+    bad_pick = client.post(f"{base}/{conflict_id}/apply", json={"choice": "k-not-a-side"})
+    assert bad_pick.status_code == 409 and "Pick one of the sources" in bad_pick.json()["detail"]
+    assert client.post(f"{base}/{conflict_id}/apply", json={"choice": "x" * 41}).status_code == 422
     assert client.post(f"{base}/{conflict_id}/dismiss", json={}).json()["summary"]["total"] == 0
     assert client.get(f"/api/research/{report_id}").json()["conflicts"]["summary"]["dismissed"] == 1
