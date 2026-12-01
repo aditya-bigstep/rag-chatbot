@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from app import starters
+from app import eval_dashboard, starters
 from app.config import Settings
 from app.deps import Components, UserSessions, get_components, get_store, is_mine, user_id_of
 from app.services import UploadError, run_chat_turn, save_and_index_upload
@@ -72,6 +72,17 @@ def home(
     response = templates.TemplateResponse(request, "research_home.html", {**shell, "starters": topics})
     response.set_cookie(starters.COOKIE, starters.remember(topics), max_age=30 * 24 * 3600, samesite="lax")
     return response
+
+
+@router.get("/evals", response_class=HTMLResponse)
+def evals_page(
+    request: Request,
+    store: UserSessions = Depends(get_store),
+    components: Components = Depends(get_components),
+) -> HTMLResponse:
+    """The saved eval runs, baseline against the full system. Read from disk: opening the page calls no model."""
+    context = {**_shell(request, store, components), "evals": eval_dashboard.build(), "on_evals": True}
+    return templates.TemplateResponse(request, "evals.html", context)
 
 
 @router.get("/welcome", response_class=HTMLResponse)
