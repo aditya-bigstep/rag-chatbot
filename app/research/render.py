@@ -88,10 +88,6 @@ def report_markdown(report: dict[str, Any]) -> str:
         if section:
             body = section_text(section, numbers) or f"_{section.get('note', '')}_"
             lines += [f"## {section['title']}", "", body, ""]
-    verification = report.get("verification") or {}
-    if verification.get("summary"):
-        counts = ", ".join(f"{n} {name}" for name, n in verification["summary"].items())
-        lines += ["## Fact verification", "", f"Claims checked against all sources in this report: {counts}.", ""]
     lines += ["## References", ""]
     for sid, number in numbers.items():
         source = report["sources"][sid]

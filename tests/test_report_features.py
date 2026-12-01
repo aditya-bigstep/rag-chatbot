@@ -1,8 +1,8 @@
-"""Report generation, verification and analysis features. The LLM, search and pages are scripted (no network).
+"""Report generation and analysis features. The LLM, search and pages are scripted (no network).
 
-Covers: Executive Summary / Conclusion (synthesis sections), citation traceability, fact verification with
-independent origins, contradictions, selective regeneration, sentiment evidence, opportunities / risks /
-recommendations grounding, the automatic finishing pass, the Markdown export and the API.
+Covers: Executive Summary / Conclusion (synthesis sections), citation traceability, selective regeneration,
+sentiment evidence, opportunities / risks / recommendations grounding, the automatic finishing pass, the
+Markdown export and the API.
 """
 
 from __future__ import annotations
@@ -24,11 +24,9 @@ from app.config import Settings, load_settings
 from app.deps import Components
 from app.main import create_app
 from app.research.deps import Deps
-from app.research.factcheck import FactCheckGraph
 from app.research.render import report_markdown
 from app.research.service import ResearchService
 from app.research.synthesis import CONCLUSION_ID, SUMMARY_ID
-from evals.conflict_cases import Case, Sentence, Source, build_report
 from tests.fakes import HashEmbedder
 
 FACT_A = "Electric scooter sales in the region reached two million units during the last financial year according to dealers."  # noqa: E501
@@ -70,7 +68,6 @@ class PipelineLLM:
             ("write one section", self.write),
             ("check research claims", self.check),
             ("already checked against their sources", self.synthesis),
-            ("check statements from a research report", self.factcheck),
             ("analyse a research report", self.analyse),
         )
         for marker, handler in handlers:
@@ -109,19 +106,6 @@ class PipelineLLM:
             statements = statements[::-1]
         sentences = [f"{text.rstrip('.')} {marks}." for text, marks in statements[:2]]
         return " ".join([*sentences, f"{UNSUPPORTED} [1]."])
-
-    @staticmethod
-    def factcheck(system: str, user: str) -> str:
-        verdicts = []
-        for block in re.split(r"\n\n(?=CLAIM )", user):
-            head = re.match(r"CLAIM (\d+): (.*)", block)
-            if not head:
-                continue
-            words = " ".join(head.group(2).split()[:5])
-            for m, excerpt in re.findall(r"^  EVIDENCE (\d+) \(\S*\): (.*)$", block, re.MULTILINE):
-                verdict = "supports" if words in excerpt else "unrelated"
-                verdicts.append({"claim": int(head.group(1)), "evidence": int(m), "verdict": verdict})
-        return json.dumps({"verdicts": verdicts})
 
     def analyse(self, system: str, user: str) -> str:
         ids = re.findall(r"^## (\S+) \|", user, re.MULTILINE)
@@ -295,144 +279,6 @@ def test_a_new_section_is_added_before_the_conclusion(service: ResearchService) 
     assert outline[-1]["id"] == CONCLUSION_ID and outline[-2]["title"] == "Policy"
 
 
-# ------------------------------------------------------------------------------------------------ fact verification
-def judge_from(table: dict[tuple[str, str], str]) -> Any:
-    """A scripted fact-check judge: (start of claim, domain) -> verdict."""
-
-    class Judge:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def invoke(self, messages: list[Any], *args: Any, **kwargs: Any) -> AIMessage:
-            self.calls += 1
-            user = str(messages[-1].content)
-            verdicts = []
-            for block in re.split(r"\n\n(?=CLAIM )", user):
-                head = re.match(r"CLAIM (\d+): (.*)", block)
-                for m, domain in re.findall(r"^  EVIDENCE (\d+) \((\S*)\):", block, re.MULTILINE):
-                    verdict = next(
-                        (v for (start, d), v in table.items() if head.group(2).startswith(start) and d == domain),
-                        "unrelated",
-                    )
-                    verdicts.append({"claim": int(head.group(1)), "evidence": int(m), "verdict": verdict})
-            return AIMessage(content=json.dumps({"verdicts": verdicts}))
-
-    return Judge()
-
-
-FC_CASE = Case(
-    name="factcheck",
-    sections=[
-        (
-            "Findings",
-            [
-                Sentence("The pilot covered 61 companies in 2022.", ["a"]),
-                Sentence("Output per hour rose 22% in the pilot.", ["b"]),
-                Sentence("The pilot ran for six months.", ["c"]),
-                Sentence("Most firms kept the schedule afterwards.", ["d"]),
-            ],
-        )
-    ],
-    sources={
-        "a": Source("autonomy.work", ["The pilot covered 61 companies in 2022 across the UK."]),
-        "b": Source("news-one.com", ["Output per hour rose 22% in the pilot, organisers said."]),
-        "c": Source("blog-two.com", ["The pilot ran for six months and some firms extended it."]),
-        "d": Source("research.example.edu", ["Of the firms, 56 kept the schedule afterwards, 18 made it permanent."]),
-        # copies of one press release: two sites, one origin
-        "e": Source("wire-a.com", ["PRESS: The pilot covered 61 companies in 2022 across the UK and Ireland."]),
-        "f": Source("wire-b.com", ["PRESS: The pilot covered 61 companies in 2022 across the UK and Ireland."]),
-        "g": Source("critic.com", ["The pilot ran for three months, not six, in most firms."]),
-    },
-    expected=[],
-)
-
-
-def fc_report() -> dict[str, Any]:
-    report = build_report(FC_CASE)
-    section = report["sections"]["sec1"]
-    for key in ("e", "f", "g"):  # sources the report holds evidence for but these sentences do not cite
-        report["sources"][f"s{key}"] = {
-            **report["sources"]["sa"],
-            "id": f"s{key}",
-            "domain": FC_CASE.sources[key].domain,
-        }
-        section["evidence"].append({"source_id": f"s{key}", "text": FC_CASE.sources[key].passages[0], "score": 0.5})
-    return report
-
-
-def run_factcheck(judge: Any, report: dict[str, Any], cache: dict[str, Any] | None = None) -> dict[str, Any]:
-    deps = Deps(
-        llm=judge,
-        fast_llm=judge,
-        search=lambda q, n: [],
-        fetch=lambda u: None,
-        embedder=HashEmbedder(),
-        settings=load_settings(),
-    )
-    return FactCheckGraph(deps).build().invoke({"report": report, "cache": cache or {}})  # type: ignore[no-any-return]
-
-
-TABLE = {
-    ("The pilot covered", "autonomy.work"): "supports",
-    ("The pilot covered", "wire-a.com"): "supports",
-    ("The pilot covered", "wire-b.com"): "supports",
-    ("Output per hour", "news-one.com"): "supports",
-    ("The pilot ran", "blog-two.com"): "supports",
-    ("The pilot ran", "critic.com"): "contradicts",
-    ("Most firms kept", "research.example.edu"): "partly",
-}
-
-
-def test_fact_verification_statuses_and_evidence() -> None:
-    result = run_factcheck(judge_from(TABLE), fc_report())
-    status = {r["text"][:15]: r["status"] for r in result["results"]}
-    assert status == {
-        "The pilot cover": "supported",
-        "Output per hour": "supported",
-        "The pilot ran f": "contradicted",
-        "Most firms kept": "partial",
-    }
-    ran = next(r for r in result["results"] if r["text"].startswith("The pilot ran"))
-    verdicts = {e["source_id"]: e["verdict"] for e in ran["evidence"]}
-    assert verdicts == {"sc": "supports", "sg": "contradicts"}  # conflicting evidence is shown, both sides
-    passages = {p["text"] for p in fc_report()["sections"]["sec1"]["evidence"]}
-    assert all(any(e["excerpt"] in p for p in passages) for r in result["results"] for e in r["evidence"])
-
-
-def test_a_cited_source_the_write_check_accepted_is_not_called_a_contradiction() -> None:
-    table = {**TABLE, ("Output per hour", "news-one.com"): "contradicts"}  # its own, already-accepted source
-    result = run_factcheck(judge_from(table), fc_report())
-    output = next(r for r in result["results"] if r["text"].startswith("Output per hour"))
-    assert output["status"] == "partial"
-    assert output["evidence"][0]["checks_disagree"] is True
-    ran = next(r for r in result["results"] if r["text"].startswith("The pilot ran"))
-    assert ran["status"] == "contradicted"  # a different source contradicting it still counts
-
-
-def test_repeated_copies_are_not_independent_confirmation() -> None:
-    result = run_factcheck(judge_from(TABLE), fc_report())
-    covered = next(r for r in result["results"] if r["text"].startswith("The pilot covered"))
-    supporting = {e["source_id"] for e in covered["evidence"] if e["verdict"] == "supports"}
-    assert supporting == {"sa", "se", "sf"}
-    assert covered["origins"] == 2  # autonomy.work + one press release copied by two wires
-    assert covered["repeated"] is True
-
-
-def test_unverified_when_nothing_backs_a_claim() -> None:
-    result = run_factcheck(judge_from({}), fc_report())
-    assert {r["status"] for r in result["results"]} == {"unverified"}
-
-
-def test_a_second_check_reuses_cached_verdicts() -> None:
-    judge = judge_from(TABLE)
-    report = fc_report()
-    first = run_factcheck(judge, report)
-    calls = judge.calls
-    second = run_factcheck(judge, report, first["cache"])
-    assert judge.calls == calls  # nothing changed: no LLM call
-    assert [r["status"] for r in second["results"]] == [r["status"] for r in first["results"]]
-
-
 # ------------------------------------------------------------------------------------------------ analysis
 def test_analysis_is_grounded_in_report_sentences(service: ResearchService) -> None:
     report = ready(service)
@@ -489,25 +335,23 @@ def test_old_analyses_without_new_fields_still_render(service: ResearchService) 
 
 
 # ------------------------------------------------------------------------------------------------ the whole pipeline
-def test_new_report_is_verified_and_analysed_automatically(tmp_path: Path, llm: PipelineLLM) -> None:
+def test_new_report_is_analysed_automatically(tmp_path: Path, llm: PipelineLLM) -> None:
     service = make_service(tmp_path, llm, auto=True)
     report = ready(service, finished=True)
     assert report["post"]["state"] == "done"
-    assert report["verification"]["summary"]["supported"] >= 4 and not report["verification"]["stale"]
     assert report["analysis"]["recommendations"]
     kinds = [run["kind"] for run in report["runs"]]
-    assert kinds[-2:] == ["verification", "analysis"]
+    assert kinds[-1] == "analysis" and "verification" not in kinds  # no second fact-check pass
     calls = len(llm.prompts)
     service.revise(report["id"], "", report["outline"][2]["id"], "remove")  # later edits do not re-run them
     after = wait(service, report["id"], "ready")
-    assert after["verification"]["stale"] and after["analysis_stale"]  # shown as out of date instead
+    assert after["analysis_stale"]  # shown as out of date instead
     assert llm.count("analyse a research report") == 1 and len(llm.prompts) == calls
 
 
 def test_markdown_export_has_the_full_report_structure(service: ResearchService) -> None:
     report = ready(service)
     service.analyze(report["id"])
-    service.verify(report["id"])
     markdown = report_markdown(service.get(report["id"]))
     headings = re.findall(r"^## (.*)$", markdown, re.MULTILINE)
     assert headings == [
@@ -517,7 +361,6 @@ def test_markdown_export_has_the_full_report_structure(service: ResearchService)
         "Opportunities and Risks",
         "Recommendations",
         "Conclusion",
-        "Fact verification",
         "References",
     ]
     assert "published 2026-03-01, retrieved" in markdown
@@ -535,11 +378,10 @@ def api(settings: Settings, tmp_path: Path, llm: PipelineLLM) -> Iterator[tuple[
         yield client, report["id"]
 
 
-def test_api_verify_analyse_regenerate_and_export(api: Any) -> None:
+def test_api_analyse_regenerate_and_export(api: Any) -> None:
     client, report_id = api
     base = f"/api/research/{report_id}"
-    verified = client.post(base + "/verify").json()["verification"]
-    assert set(verified["summary"]) == {"supported", "partial", "contradicted", "unverified"}
+    assert client.post(base + "/verify").status_code in (404, 405)  # the separate fact-check pass was removed
     assert client.post(base + "/analysis").json()["analysis"]["recommendations"]
     assert client.post(base + "/feedback", json={"section_id": SUMMARY_ID, "action": "regenerate"}).status_code == 202
     for _ in range(200):
@@ -558,7 +400,6 @@ def test_report_page_has_the_new_panels_and_scripts(api: Any) -> None:
     assert tabs == [
         ("outline", "Overview"),
         ("sources", "Sources"),
-        ("verify", "Verify"),
         ("analysis", "Analysis"),
         ("conflicts", "Conflicts"),
         ("chat", "Chat"),

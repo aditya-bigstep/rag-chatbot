@@ -213,17 +213,6 @@ def analyse_report(report_id: str, service: ResearchService = Depends(get_servic
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Analysis failed: {exc}"[:300]) from None
 
 
-@router.post("/{report_id}/verify")
-def verify_report(report_id: str, service: ResearchService = Depends(get_service)) -> dict[str, Any]:
-    """Check every claim against all the evidence in the report: supported, partial, contradicted or unverified."""
-    try:
-        return _call(service.verify, report_id)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Verification failed: {exc}"[:300]) from None
-
-
 @router.post("/{report_id}/kb")
 def add_to_knowledge_base(
     report_id: str,

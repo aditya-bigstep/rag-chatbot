@@ -25,7 +25,7 @@
     chatFor: null,
     quiet: false,     // redraw the report without the entrance animation (conflict highlights changed)
     collapsed: new Set(),  // report sections folded shut
-    ins: { verifyFilter: "all", toneFilter: "all", verifying: false, analysing: false, error: "", openSource: null },
+    ins: { toneFilter: "all", analysing: false, error: "", openSource: null },
     cf: {             // the Conflicts tab
       scope: null,    // scope being edited: {kind, section_id}
       running: false,
@@ -100,7 +100,7 @@
     state.report = report;
     draw();
     if (busy) setTimeout(load, 1000);
-    else if ((report.post || {}).state === "running") setTimeout(load, 2000);  // verifying / analysing in the background
+    else if ((report.post || {}).state === "running") setTimeout(load, 2000);  // analysing in the background
   }
 
   function draw() {
@@ -109,7 +109,7 @@
     drawWait();
     if (state.tab === "outline" || state.tab === "activity") drawSide();
     const key = [report.status, report.updated_at, JSON.stringify(state.live), report.analysis?.created_at, report.session_id, conflictKey(),
-      report.verification?.checked_at, JSON.stringify(report.post || {}), [...state.collapsed].join()].join("|");
+      JSON.stringify(report.post || {}), [...state.collapsed].join()].join("|");
     if (key === state.drawn) return;
     state.drawn = key;
     drawSheet();
@@ -291,7 +291,6 @@
     const numbers = state.report.numbers;
     const groups = {};
     const flagged = conflictMarks(section);
-    const checked = window.Insights ? window.Insights.verdicts(state.report) : {};
     section.claims.forEach((claim, i) => {
       const chips = claim.source_ids.filter((sid) => numbers[sid]).map((sid) =>
         `<a class="cite" href="#" data-sec="${section.id}" data-claim="${i}" data-sid="${sid}" aria-label="Source ${numbers[sid]}">${citeLabel(numbers[sid])}</a>`).join("");
@@ -301,9 +300,7 @@
       const mark = marks.length
         ? ` cf-mark" data-cf="${marks[0].id}" tabindex="0" role="button" title="${marks.map((m) => `Conflict ${m.label}`).join(", ")} - click to view" aria-label="${esc(text)}. Conflict ${marks.map((m) => m.label).join(", ")}, press Enter to view`
         : "";
-      const verdict = checked[`${section.id}:${i}`];
-      const vclass = verdict && verdict.status !== "supported" ? ` v-${verdict.status}` : "";
-      (groups[claim.para] ||= []).push(`<span class="c ${claim.status}${vclass}${mark}" id="cl-${section.id}-${i}">${esc(text)}</span> ${chips}${end}`);
+      (groups[claim.para] ||= []).push(`<span class="c ${claim.status}${mark}" id="cl-${section.id}-${i}">${esc(text)}</span> ${chips}${end}`);
     });
     return Object.values(groups).map((lines) => `<p>${lines.join(" ")}</p>`).join("");
   }
@@ -453,8 +450,6 @@
     const source = report.sources[chip.dataset.sid];
     const claim = report.sections[chip.dataset.sec].claims[chip.dataset.claim];
     const checked = claim.status === "supported" ? "ok" : "warn";
-    const verdict = window.Insights ? window.Insights.verdicts(report)[`${chip.dataset.sec}:${chip.dataset.claim}`] : null;
-    const status = verdict ? window.Insights.STATUS[verdict.status] : null;
     pop.innerHTML = `<a class="card-title" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(source.title))}</a>
       <div class="card-row">
         <span class="pill">${esc(source.domain)}</span>
@@ -462,10 +457,7 @@
         <span class="pill ${checked}">${claim.status}${claim.score ? " · match " + claim.score.toFixed(2) : ""}</span>
       </div>
       <div class="card-row">${esc(window.Insights ? window.Insights.dates(source) : "")}</div>
-      ${claim.quote ? `<p class="q">${esc(claim.quote)}</p><p class="hint" style="margin-top:6px">Closest passage in the sources this sentence cites</p>` : ""}
-      ${status ? `<div class="card-row"><span class="pill ${status.cls}">${status.text}</span><span>${verdict.origins} independent origin${verdict.origins === 1 ? "" : "s"}${verdict.repeated ? " · repeated copies" : ""}</span>
-        <button type="button" class="linkish" data-go-verify-claim="${chip.dataset.sec}:${chip.dataset.claim}">Details</button></div>`
-        : report.verification ? '<div class="card-row"><span class="pill">Not checked yet</span><span>Re-check in the Verify tab</span></div>' : ""}`;
+      ${claim.quote ? `<p class="q">${esc(claim.quote)}</p><p class="hint" style="margin-top:6px">Closest passage in the sources this sentence cites</p>` : ""}`;
     pop.hidden = false;
     const box = chip.getBoundingClientRect();
     const left = Math.min(innerWidth - pop.offsetWidth - 12, Math.max(12, box.left - 40));
@@ -524,7 +516,6 @@
     side.innerHTML = {
       outline: outlineHtml,
       sources: () => I.sourceExplorer(state.report, state.ins, helpers),
-      verify: () => I.verify(state.report, state.ins, helpers),
       analysis: () => I.analysis(state.report, state.ins, helpers),
       conflicts: conflictsHtml,
       activity: activityHtml,
@@ -907,7 +898,7 @@
     }
   });
 
-  // ---------------------------------------------------------------- verification, analysis, navigation
+  // ---------------------------------------------------------------- analysis, navigation
   function goTo(id) {
     const match = /^cl-(.+)-(\d+)$/.exec(id) || /^sec-(.+)$/.exec(id);
     if (match && state.collapsed.has(match[1])) {
@@ -921,21 +912,6 @@
     el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 1600);
-  }
-
-  async function runVerify() {
-    state.ins.verifying = true;
-    state.ins.error = "";
-    drawSide();
-    try {
-      state.report = { ...(await api("/verify", { method: "POST" })), events: [] };
-    } catch (error) {
-      state.ins.error = error.message;
-    }
-    state.ins.verifying = false;
-    state.quiet = true;
-    state.drawn = "";
-    draw();
   }
 
   let compareBox = null;
@@ -968,10 +944,7 @@
     if (data.ref !== undefined || data.claimLink !== undefined) {
       event.preventDefault();
       goTo(target.getAttribute("href").slice(1));
-    } else if (data.verify !== undefined) runVerify();
-    else if (data.verifyFilter) { state.ins.verifyFilter = data.verifyFilter; drawSide(); }
-    else if (data.toneFilter) { state.ins.toneFilter = data.toneFilter; drawSide(); }
-    else if (data.goVerify) { state.ins.verifyFilter = data.goVerify; showTab("verify"); }
+    } else if (data.toneFilter) { state.ins.toneFilter = data.toneFilter; drawSide(); }
     else if (data.openConflict) openCompare(data.openConflict);
     else if (data.addSynthesis !== undefined) { target.disabled = true; send("/feedback", { text: "", action: "add_synthesis" }); }
   });
@@ -979,14 +952,6 @@
     const details = event.target;
     if (details.dataset && details.dataset.srcDetails) state.ins.openSource = details.open ? details.dataset.srcDetails : null;
   }, true);
-  document.addEventListener("click", (event) => {
-    const link = event.target.closest("[data-go-verify-claim]");
-    if (!link) return;
-    hideEvidence();
-    state.ins.verifyFilter = "all";
-    showTab("verify");
-    side.querySelector(`.vf-claim[data-claim-link="${link.dataset.goVerifyClaim}"]`)?.closest(".vf-card")?.scrollIntoView({ block: "center" });
-  });
 
   // Activity = what each revision changed, then what each run cost.
   function activityHtml() {

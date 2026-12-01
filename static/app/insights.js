@@ -1,14 +1,7 @@
-/* Renderers for the report's overview, citation explorer, fact verification, analysis dashboard and the
+/* Renderers for the report's overview, citation explorer, analysis dashboard and the
    sections derived from analysis and conflicts. Pure functions: report data in, HTML out. report.js owns
    the state and the events. */
 (() => {
-  const STATUS = {
-    supported: { cls: "ok", text: "Supported" },
-    partial: { cls: "warn", text: "Partially supported" },
-    contradicted: { cls: "bad", text: "Contradicted" },
-    unverified: { cls: "", text: "Unverified" },
-  };
-  const VERDICT = { supports: "ok", partly: "warn", contradicts: "bad" };
   const KIND = { finding: "Finding", trend: "Trend", consensus: "Consensus", change: "Change over time", disagreement: "Disagreement" };
   const TONES = ["positive", "neutral", "negative"];
 
@@ -29,18 +22,6 @@
     return Object.fromEntries(report.outline.map((item, i) => [item.id, `${i + 1}. ${item.title}`]));
   }
 
-  // claim key "section:index" -> verification result, only while the sentence still reads the same
-  function verdicts(report) {
-    const out = {};
-    const v = report.verification;
-    if (!v) return out;
-    for (const r of v.results) {
-      const claim = report.sections[r.section_id]?.claims[r.claim_index];
-      if (claim && claim.text === r.text) out[`${r.section_id}:${r.claim_index}`] = r;
-    }
-    return out;
-  }
-
   function sourceLink(report, sid, h) {
     const source = report.sources[sid];
     const n = report.numbers[sid];
@@ -58,14 +39,11 @@
     const sections = report.outline.filter((i) => report.sections[i.id]?.text);
     const publishers = new Set(Object.keys(report.numbers).map((sid) => report.sources[sid].domain.replace(/^www\./, "")));
     const post = report.post || {};
-    const steps = { verifying: "Checking every claim against the sources", analysing: "Analysing sentiment, risks and opportunities" };
+    const steps = { analysing: "Analysing sentiment, risks and opportunities" };
     const progress = ["planning", "researching", "revising"].includes(report.status)
       ? `<p class="ov-progress live">${h.esc(report.status === "planning" ? "Planning the outline" : "Researching and writing")}…</p>`
       : post.state === "running" ? `<p class="ov-progress live">${steps[post.step] || "Finishing"}…</p>`
       : post.state === "failed" ? `<p class="ov-progress bad">Finishing steps failed: ${h.esc(post.error || "")}</p>` : "";
-    const v = report.verification;
-    const chips = v ? Object.entries(v.summary).map(([name, n]) =>
-      `<button type="button" class="pill ${STATUS[name].cls} ov-chip" data-go-verify="${name}">${n} ${name}</button>`).join("") : "";
     const summary = report.sections["synth-summary"]?.text || "";
     const snippet = summary ? summary.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ") : "";
     const a = report.analysis;
@@ -79,7 +57,6 @@
         <div><b>${report.trust ? Math.round(report.trust * 100) + "%" : "–"}</b><span>trust</span></div>
       </div>
       ${snippet ? `<p class="ov-summary">${h.esc(snippet)}</p>` : ""}
-      ${v ? `<div class="ov-row"><span class="ov-label">Claims</span>${chips}${v.stale ? '<span class="pill warn">out of date</span>' : ""}</div>` : ""}
       ${a ? `<div class="ov-row"><span class="ov-label">Tone</span><span class="pill ${h.toneClass(a.overall.label)}">${a.overall.label}</span>
         <span class="hint">${(a.opportunities || []).length} opportunities · ${(a.risks || []).length} risks · ${(a.recommendations || a.next_steps || []).length} recommendations</span></div>` : ""}
       ${conflicts !== null ? `<div class="ov-row"><span class="ov-label">Conflicts</span><span class="pill ${conflicts ? "warn" : "ok"}">${conflicts}</span></div>` : ""}
@@ -117,55 +94,6 @@
     }).join("");
   }
 
-  // ------------------------------------------------------------------------------------------ fact verification
-  function verify(report, ui, h) {
-    if (report.status !== "ready" && !report.verification) return '<p class="hint">Claims can be checked once the report is ready.</p>';
-    const v = report.verification;
-    const running = ui.verifying || report.post?.step === "verifying" && report.post?.state === "running";
-    const head = `<div class="vf-head">
-        <button type="button" class="btn small ${v ? "" : "primary"}" data-verify ${running || report.status !== "ready" ? "disabled" : ""}>${running ? "Checking…" : v ? "Re-check" : "Check all claims"}</button>
-        <span class="cf-status" aria-live="polite">${v ? `Last checked: ${h.when(v.checked_at)}` : "Not checked yet"}</span></div>
-      <p class="hint vf-intro">Each sentence is compared with passages from every source in this report, not only the ones it cites. Pages from the same publisher, or copies of the same text, count as one origin.</p>`;
-    if (!v) return head + (ui.error ? `<p class="notice bad cf-note">${h.esc(ui.error)}</p>` : "");
-    const t = titles(report);
-    const conflictOf = {};
-    for (const item of report.conflicts?.enabled ? report.conflicts.items : []) {
-      for (const side of item.positions) for (const ref of side.sentences) conflictOf[`${ref.section_id}:${ref.claim_index}`] = item;
-    }
-    const filter = ui.verifyFilter || "all";
-    const filters = ["all", "supported", "partial", "contradicted", "unverified"].map((name) => {
-      const n = name === "all" ? v.results.length : v.summary[name];
-      return `<button type="button" class="seg-chip ${filter === name ? "on" : ""}" data-verify-filter="${name}" aria-pressed="${filter === name}">${name === "all" ? "All" : STATUS[name].text} <b>${n}</b></button>`;
-    }).join("");
-    const order = { contradicted: 0, partial: 1, unverified: 2, supported: 3 };
-    const rows = v.results.filter((r) => filter === "all" || r.status === filter)
-      .sort((a, b) => order[a.status] - order[b.status]);
-    const card = (r) => {
-      const s = STATUS[r.status];
-      const conflict = conflictOf[`${r.section_id}:${r.claim_index}`];
-      const side = (list) => list.map((e) => `<div class="vf-ev"><div class="card-row">${sourceLink(report, e.source_id, h)}<span class="pill ${VERDICT[e.verdict] || ""}">${e.verdict}</span>${e.checks_disagree ? '<span class="pill warn" title="The write-time check accepted this source for the sentence, this check did not: read it yourself">checks disagree</span>' : ""}</div>
-          <blockquote class="q">${h.esc(e.excerpt)}</blockquote></div>`).join("");
-      const backing = r.evidence.filter((e) => e.verdict !== "contradicts");
-      const against = r.evidence.filter((e) => e.verdict === "contradicts");
-      return `<div class="card vf-card">
-        <div class="card-row" style="margin-top:0"><span class="pill ${s.cls}">${s.text}</span>
-          ${r.origins ? `<span class="hint">${r.origins} independent origin${r.origins > 1 ? "s" : ""}</span>` : ""}
-          ${r.repeated ? '<span class="pill warn" title="Several pages repeat the same original source: they are not independent confirmation">repeated, not independent</span>' : ""}</div>
-        <a class="vf-claim" href="#cl-${r.section_id}-${r.claim_index}" data-claim-link="${r.section_id}:${r.claim_index}"><small>${h.esc(t[r.section_id] || "")}</small>${h.esc(r.text)}</a>
-        ${against.length && backing.length ? `<div class="vf-split"><div><span class="hint">Backing</span>${side(backing)}</div><div><span class="hint">Contradicting</span>${side(against)}</div></div>`
-          : against.length ? `<div class="vf-against"><span class="hint">Contradicting evidence (nothing in the report backs this sentence)</span>${side(against)}</div>`
-          : r.evidence.length ? `<details class="vf-more"><summary>Evidence (${r.evidence.length})</summary>${side(r.evidence)}</details>`
-          : '<p class="hint">No passage in the report\'s sources states this.</p>'}
-        ${conflict ? `<button type="button" class="linkish" data-open-conflict="${conflict.conflict_id}">See conflict ${conflict.label}</button>` : ""}
-      </div>`;
-    };
-    return `${head}
-      ${v.stale ? '<p class="notice cf-note">The report changed after this check. Re-check to update it.</p>' : ""}
-      ${ui.error ? `<p class="notice bad cf-note">${h.esc(ui.error)}</p>` : ""}
-      <div class="seg-chips" role="group" aria-label="Filter by status">${filters}</div>
-      <div class="vf-list">${rows.length ? rows.map(card).join("") : '<p class="hint">No claims with this status.</p>'}</div>`;
-  }
-
   // ------------------------------------------------------------------------------------------ analysis dashboard
   function evidenceList(report, item, h) {
     if (!(item.evidence || []).length) return "";
@@ -175,7 +103,7 @@
 
   function insightCard(report, item, extra, h) {
     const t = titles(report);
-    const conf = item.confidence ? `<span class="pill ${item.confidence === "high" ? "ok" : item.confidence === "low" ? "warn" : ""}" title="${item.origins || 0} independent publisher(s)${item.disputed ? ", and a claim behind it is contradicted" : ""}">${item.confidence} confidence</span>` : "";
+    const conf = item.confidence ? `<span class="pill ${item.confidence === "high" ? "ok" : item.confidence === "low" ? "warn" : ""}" title="${item.origins || 0} independent publisher(s)">${item.confidence} confidence</span>` : "";
     return `<div class="insight">
       <div class="ins-head">${item.kind ? `<span class="pill">${KIND[item.kind] || item.kind}</span>` : ""}${conf}</div>
       <div class="ins-text">${h.esc(item.text)}</div>
@@ -342,5 +270,5 @@
       <div class="dialog-actions"><button type="button" class="btn" data-close>Close</button></div>`;
   }
 
-  window.Insights = { STATUS, verdicts, overview, sourceExplorer, verify, analysis, recommendations, derivedSections, compare, dates };
+  window.Insights = { overview, sourceExplorer, analysis, recommendations, derivedSections, compare, dates };
 })();

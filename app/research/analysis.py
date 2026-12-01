@@ -71,8 +71,7 @@ def report_fingerprint(report: dict[str, Any]) -> str:
 
 def grounding(report: dict[str, Any], insight: dict[str, Any]) -> dict[str, Any]:
     """Evidence and confidence for one insight, computed in code: the report sentences (in the sections it names)
-    that cite the sources it names, and how many independent publishers those sources are. A claim the fact
-    check found contradicted caps the confidence at low."""
+    that cite the sources it names, and how many independent publishers those sources are."""
     numbers = number_sources(report)
     by_number = {n: sid for sid, n in numbers.items()}
     wanted = {by_number[n] for n in insight["sources"] if n in by_number}
@@ -89,17 +88,8 @@ def grounding(report: dict[str, Any], insight: dict[str, Any]) -> dict[str, Any]
                     }
                 )
     origins = {owner_key(report["sources"][sid]["domain"]) for sid in wanted if sid in report["sources"]}
-    checked = {
-        (r["section_id"], r["claim_index"]): r["status"] for r in (report.get("verification") or {}).get("results", [])
-    }
-    disputed = any(checked.get((r["section_id"], r["claim_index"])) == "contradicted" for r in rows)
     level = "high" if len(origins) >= 3 else "medium" if len(origins) == 2 else "low"
-    return {
-        "evidence": rows[:3],
-        "origins": len(origins),
-        "confidence": "low" if disputed else level,
-        "disputed": disputed,
-    }
+    return {"evidence": rows[:3], "origins": len(origins), "confidence": level}
 
 
 class AnalysisGraph:
