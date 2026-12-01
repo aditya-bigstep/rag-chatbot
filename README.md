@@ -98,7 +98,8 @@ comparative analysis where the topic compares things), **Conflicting Information
 
 1. Sign in, then type a topic on the new-report screen. The agent plans an outline and stops.
 2. Edit the outline if you want (rename, reorder, add, remove) and approve it.
-3. Watch the sections being searched, read, written and checked. Click any citation to see the passage behind it.
+3. Watch the sections being searched, read, written and checked. Each one appears as soon as it is finished.
+   Click any citation to see the passage behind it.
 4. Ask for changes in the box at the bottom, or use the buttons on a section (More detail, Better sources, Rewrite, Remove).
 5. Open the Analysis tab for sentiment and recommendations.
 6. Open the Chat tab, add the report to the knowledge base and ask questions.
@@ -156,4 +157,4 @@ data/              sample documents (tracked) and everything the app writes at r
 docs/              architecture, evaluation, project brief, system design, presentations
 ```
 
-`TRAINEE_TASKS.md` and `self_check.py` are the original training milestones and their pass/fail check.
+`self_check.py` is the pass/fail check for the original training milestones (`tests/contract/`).

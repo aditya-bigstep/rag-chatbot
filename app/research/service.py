@@ -437,8 +437,9 @@ class ResearchService:
         started = time.time()
         error = ""
         try:
-            for _update in self.graph.stream(graph_input, config=config, stream_mode="updates"):
-                pass
+            for update in self.graph.stream(graph_input, config=config, stream_mode="updates"):
+                if kind != "plan":  # a planned outline is shown once the run stops for its review
+                    self._save_progress(report_id, update)
         except Exception as exc:
             logger.exception("Research run failed for %s", report_id)
             error = f"{type(exc).__name__}: {exc}"[:400]
@@ -446,6 +447,23 @@ class ResearchService:
         finally:
             self.active.discard(report_id)
         self._save_snapshot(report_id, config, kind, tracker, time.time() - started, error)
+
+    def _save_progress(self, report_id: str, update: dict[str, Any]) -> None:
+        """Show work as it lands: the approved outline at once and each section as soon as it is written,
+        not everything when the run ends. `_save_snapshot` still writes the complete state at the end."""
+        with self.store.lock:
+            report = self.store.get(report_id)
+            fields: dict[str, Any] = {}
+            for output in update.values():
+                if not isinstance(output, dict):  # an interrupt, not a node's output
+                    continue
+                if "outline" in output:
+                    fields["outline"] = output["outline"]
+                for key in ("sections", "sources"):
+                    if output.get(key):
+                        fields[key] = {**report[key], **fields.get(key, {}), **output[key]}
+            if fields:
+                self.store.update(report_id, **fields, updated_at=utc_now())
 
     def _save_snapshot(
         self, report_id: str, config: dict[str, Any], kind: str, tracker: UsageTracker, seconds: float, error: str

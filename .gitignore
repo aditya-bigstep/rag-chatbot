@@ -23,3 +23,6 @@ data/vectorstore/*
 self_check_report.json
 evals/results/vectors/
 scrollcraft/builds/*/lab/
+
+# Reports written by an older version of the app (the current ones are under data/research/)
+data/reports/

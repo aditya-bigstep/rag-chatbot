@@ -35,7 +35,8 @@ flowchart TB
     CE -.-> LS
 ```
 
-Three graphs, one per job. They share the LLM factory, the embedder and the vector store, and nothing else.
+One graph per job (research, analysis, chat, and the optional conflict check in section 4a). They share the
+LLM factory, the embedder and the vector store, and nothing else.
 
 ## 2. Research graph
 
@@ -48,11 +49,12 @@ flowchart LR
     guard --> plan
     plan --> review["review_outline<br/>interrupt()"]
     review -- "Send x N" --> section
-    section --> assemble
+    section --> synthesize
+    synthesize --> assemble
     assemble --> feedback["feedback<br/>interrupt()"]
     feedback --> plan_edit
     plan_edit -- "Send, only changed sections" --> section
-    plan_edit -- "nothing to redo" --> assemble
+    plan_edit -- "nothing to research" --> synthesize
 ```
 
 | Node | What it does |
@@ -61,9 +63,10 @@ flowchart LR
 | `plan` | One LLM call. Returns sections, each with questions to answer and search queries. |
 | `review_outline` | Calls `interrupt()`. The run stops here until the user approves or edits the outline. |
 | `section` | Runs the section worker (below) for one section. Fan-out uses LangGraph `Send`, so sections run in parallel. |
-| `assemble` | Records what changed in this pass (used for the History tab) and clears the work list. |
+| `synthesize` | Writes the Executive Summary and Conclusion from the finished sections, on the first run and when the user asks for them again. A body edit only marks them out of date. |
+| `assemble` | Records what changed in this pass (used for the Activity tab) and clears the work list. |
 | `feedback` | Calls `interrupt()` again. The report is "ready" while the graph waits here. |
-| `plan_edit` | Turns a change request into operations: expand, rewrite, replace sources, add, remove. |
+| `plan_edit` | Turns a change request into operations: expand, rewrite, replace sources, regenerate, add, remove. |
 
 The graph never ends on its own. A report is one long-lived thread (`thread_id = research-<id>`) that alternates between
 working and waiting for a human. That is what the checkpointer is for.
@@ -88,6 +91,15 @@ flowchart LR
 | `finish` | Drops sentences that failed, computes the trust score, bumps the version. |
 
 It is a separate compiled graph so that a change request can run it for one section without touching the others.
+A conflict fix uses the same worker in `patch` mode: it swaps the named sentences and skips search, read and write.
+
+### How progress reaches the page
+
+`ResearchService.run` streams the graph with `stream_mode="updates"`. Each time a node finishes, its output
+(the approved outline, one finished section and its sources) is merged into the report file, so the page shows
+every section as soon as it is written. Step-by-step messages ("Searching", "Reading") are in-memory events.
+The page polls once a second and replaces only the sections whose content changed. When the run stops, the
+full state is read back from the checkpoint and saved, which is the version that counts.
 
 ### State
 
@@ -102,6 +114,7 @@ class ResearchState(TypedDict, total=False):
     todo: list[str]  # section ids to (re)do in this pass
     edits: dict[str, dict]  # section id -> {mode, instruction}
     feedback: dict  # the last change request
+    note: str  # one line from the edit planner, shown with the revision
     history: Annotated[list[dict], add]  # one entry per pass: what changed, before and after
 ```
 
@@ -171,13 +184,32 @@ flowchart LR
 **Why a separate graph and not more nodes in the research graph:**
 
 1. It only reads a finished report. Keeping it out of the research graph means a failed analysis can never damage a report.
-2. It has a different trigger. Research runs once per section change; analysis runs when the user asks, and again after edits.
+2. It has a different trigger. Research runs once per section change; analysis runs once after a new report
+   (`RESEARCH_AUTO_ANALYSIS`) and again when the user asks. After an edit it is marked out of date, not re-run.
 3. It has no human step, so it does not need a checkpointer or a thread.
 
 Output: overall sentiment, sentiment per section (label, score, one-line reason), sentiment per source, and
 takeaways, opportunities, risks and next steps. The `check` node removes any recommendation that does not point at a real
 section, so every item is traceable. It also compares the LLM's section label with the lexicon score and flags
 disagreements in the UI as "models disagree".
+
+## 4a. Conflict check
+
+File: `app/research/conflicts.py`. Off by default, switched on per report in the Conflicts tab.
+
+```mermaid
+flowchart LR
+    S([start]) --> select --> extract --> group
+    group -- "claims disagree" --> score --> classify --> resolve
+    group -- "nothing to compare" --> resolve
+    resolve --> E([end])
+```
+
+`extract` and `classify` are the only LLM steps. Values are normalised and sources are scored in code
+(`conflict_values.py`, `conflict_trust.py`). The result is cached per report text and scope. "Apply" sends exact
+sentence edits through the research graph's `feedback` step, so the fix is a normal revision of one section.
+A third graph beside research and analysis for the same reasons as the analysis graph: it only reads a finished
+report and has its own trigger.
 
 ## 5. Knowledge base and chatbot
 
@@ -226,7 +258,7 @@ disagreements in the UI as "models disagree".
 - LangSmith traces every graph run. Research runs carry `report_id` in metadata, chat runs carry `session_id`.
 - Each node is wrapped with `traced_node`, which records latency per step.
 - `UsageTracker` (a LangChain callback) counts LLM calls and tokens per run and estimates cost. The UI shows this in the
-  Runs tab together with search calls and pages read.
+  Activity tab together with search calls and pages read.
 - Eval runs are tagged `eval` plus the version label, so two versions can be compared in LangSmith as well.
 
 ## 8a. Accounts
@@ -263,6 +295,6 @@ disagreements in the UI as "models disagree".
 - With `SEARCH_PROVIDER=ddgs` the free endpoint blocks bursts, so searches run one at a time. `firecrawl` and `tavily` run in parallel.
 - Verification is similarity plus an LLM judge. It catches unsupported sentences well but it can still pass a subtle
   misreading of a source. The evals measure how often.
-- Progress events live in memory. After a restart the report is intact but the activity log starts empty.
+- Progress events live in memory. After a restart the report is intact but the live activity log starts empty.
 - `score_source` in `app/research/trust.py` decides how much a domain is trusted. It is a simple rule, not a reputation service.
-- Postgres, Redis, MinIO and Brevo keys from the shared `.env` are not used by this codebase.
+- Postgres, Redis and MinIO keys from the shared `.env` are not used by this codebase.

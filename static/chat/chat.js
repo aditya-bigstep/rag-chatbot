@@ -11,8 +11,15 @@
 
   const WAITING = ["Reading your question", "Searching the documents", "Checking the answer against the sources"];
 
-  function toBottom() {
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  // Follow the answer while it streams, unless the reader scrolled up to read something. The jump is instant:
+  // a smooth scroll restarted on every token stutters.
+  let follow = true;
+  scroller?.addEventListener("scroll", () => {
+    follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+  }, { passive: true });
+
+  function toBottom(always = false) {
+    if (scroller && (always || follow)) scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
   }
 
   function grow() {
@@ -84,38 +91,41 @@
   async function streamReply(content, question, reply) {
     const body = reply.querySelector(".content");
     const stopThinking = thinking(reply);
-    const response = await fetch("/api/sessions/" + sessionId + "/messages/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
-    });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "";
-    let started = false;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += value;
-      let end;
-      while ((end = buffer.indexOf("\n\n")) !== -1) {
-        const [eventLine, dataLine] = buffer.slice(0, end).split("\n");
-        buffer = buffer.slice(end + 2);
-        const kind = eventLine.slice(7);
-        const data = JSON.parse(dataLine.slice(6));
-        if (kind === "user") question.querySelector(".content").textContent = data.content;  // personal data is masked
-        if (kind === "token") {
-          if (!started) { started = true; stopThinking(); reply.classList.add("streaming"); }
-          body.textContent += data;
+    try {
+      const response = await fetch("/api/sessions/" + sessionId + "/messages/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      let started = false;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        let end;
+        while ((end = buffer.indexOf("\n\n")) !== -1) {
+          const [eventLine, dataLine] = buffer.slice(0, end).split("\n");
+          buffer = buffer.slice(end + 2);
+          const kind = eventLine.slice(7);
+          const data = JSON.parse(dataLine.slice(6));
+          if (kind === "user") question.querySelector(".content").textContent = data.content;  // personal data is masked
+          if (kind === "token") {
+            if (!started) { started = true; stopThinking(); reply.classList.add("streaming"); }
+            body.textContent += data;
+          }
+          if (kind === "done") {
+            body.textContent = data.content;
+            addSources(reply, data.sources);
+          }
+          toBottom();
         }
-        if (kind === "done") {
-          stopThinking();
-          reply.classList.remove("streaming");
-          body.textContent = data.content;
-          addSources(reply, data.sources);
-        }
-        toBottom();
       }
+    } finally {
+      stopThinking();
+      reply.classList.remove("streaming");
     }
   }
 
@@ -161,11 +171,11 @@
     grow();
     const question = addMessage("user", content);
     const reply = addMessage("assistant", "");
+    toBottom(true);
     try {
       await streamReply(content, question, reply);
       await checkApproval();
     } catch (error) {
-      reply.querySelector(".thinking")?.remove();
       reply.insertAdjacentHTML("beforeend", '<p class="turn-error">The answer did not come through. Your question is back in the box, try sending it again</p>');
       textarea.value = content;
     }
@@ -232,5 +242,5 @@
     drop.addEventListener("htmx:afterRequest", () => drop.reset());
   }
 
-  toBottom();
+  toBottom(true);
 })();

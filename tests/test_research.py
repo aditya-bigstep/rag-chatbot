@@ -215,3 +215,24 @@ def test_split_passages_keeps_all_long_text() -> None:
     text = "\n".join(f"Paragraph {i} " + "word " * 40 for i in range(6))
     passages = split_passages(text, size=300)
     assert len(passages) >= 5 and all("Paragraph" in p for p in passages)
+
+
+def test_sections_are_saved_while_the_run_is_still_going(service: ResearchService) -> None:
+    report = service.create("Electric scooters in cities")
+    report = wait_for(service, report["id"], "awaiting_outline")
+    outline = [{**report["outline"][0], "title": "Renamed by the user"}]
+    seen: list[dict[str, Any]] = []
+    save_snapshot = service._save_snapshot
+
+    def spy(report_id: str, *args: Any) -> None:
+        seen.append(service.store.get(report_id))  # the file as it is before the final snapshot
+        save_snapshot(report_id, *args)
+
+    service._save_snapshot = spy  # type: ignore[method-assign]
+    service.approve_outline(report["id"], outline)
+    wait_for(service, report["id"], "ready")
+
+    during = seen[-1]
+    assert during["status"] == "researching"
+    assert [item["title"] for item in during["outline"]] == ["Renamed by the user"]
+    assert during["sections"][during["outline"][0]["id"]]["text"]

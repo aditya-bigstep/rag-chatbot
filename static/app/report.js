@@ -15,7 +15,7 @@
     report: null,
     cursor: 0,        // progress events already received
     log: [],
-    live: {},         // section id -> what it is doing now
+    live: {},         // section id -> the step it is on now (search, read, write, verify)
     stage: 0,         // which box of the waiting diagram is lit
     tab: "outline",
     drawn: "",
@@ -64,27 +64,38 @@
     return data;
   }
 
-  function enter(selector, root) {
-    const items = root.querySelectorAll(selector);
+  function enter(items) {
     if (calm || !items.length) return;
     animate(items, { opacity: [0, 1], y: [8, 0] }, { delay: stagger(0.04), duration: 0.32 });
   }
 
   // ---------------------------------------------------------------- loading and polling
+  // One poll at a time: a click that calls load() while a request is out waits for it, then polls once more.
+  let pollTimer = null;
+  let loading = false;
+  let loadAgain = false;
+
   async function load() {
+    clearTimeout(pollTimer);
+    if (loading) { loadAgain = true; return; }
+    loading = true;
     let report;
     try {
       report = await api("?after=" + state.cursor);
     } catch (error) {
-      sheet.innerHTML = `<p class="notice bad">${esc(error.message)}</p>`;
+      loading = false;
+      // A dropped request must not end a running report's page: keep what is shown and try again.
+      if (state.report) pollTimer = setTimeout(load, 3000);
+      else sheet.innerHTML = `<p class="notice bad">${esc(error.message)}</p>`;
       return;
     }
+    loading = false;
     for (const event of report.events) {
       state.log.push(event);
       if (event.stage in STAGE) state.stage = STAGE[event.stage];
       if (event.section) {
         if (event.stage === "done") delete state.live[event.section];
-        else state.live[event.section] = DOING[event.stage] || event.stage;
+        else state.live[event.section] = event.stage;
       }
     }
     state.cursor += report.events.length;
@@ -93,14 +104,16 @@
     if (!busy) state.live = {};
     if (report.status === "planning") state.stage = 0;
     if (state.wasBusy && report.status === "ready") {
+      // A revision points at what it changed. A first draft does not: its sections appeared one by one.
       const last = report.history[report.history.length - 1];
-      state.fresh = last ? last.changed.map((change) => change.id) : [];
+      state.fresh = last && last.kind === "revision" ? last.changed.map((change) => change.id) : [];
     }
     state.wasBusy = busy;
     state.report = report;
     draw();
-    if (busy) setTimeout(load, 1000);
-    else if ((report.post || {}).state === "running") setTimeout(load, 2000);  // analysing in the background
+    if (loadAgain) { loadAgain = false; load(); }
+    else if (busy) pollTimer = setTimeout(load, 1000);
+    else if ((report.post || {}).state === "running") pollTimer = setTimeout(load, 2000);  // analysing in the background
   }
 
   function draw() {
@@ -158,20 +171,24 @@
       nextFact();
       factTimer = setInterval(nextFact, 7000);
     }
+    // Sections run in parallel and their events interleave: show the step the slowest one is on, so the
+    // diagram moves forward instead of jumping between steps.
+    const steps = Object.values(state.live).map((step) => STAGE[step]).filter((step) => step !== undefined);
+    const stage = steps.length ? Math.min(...steps) : state.stage;
     for (const node of card.querySelectorAll(".w-node")) {
       const index = Number(node.dataset.stage);
-      node.classList.toggle("on", index === state.stage);
-      node.classList.toggle("was", index < state.stage);
+      node.classList.toggle("on", index === stage);
+      node.classList.toggle("was", index < stage);
     }
     const packet = $("#w-packet");
-    const x = 50 + state.stage * 100;
+    const x = 50 + stage * 100;
     if (calm) packet.setAttribute("cx", x);
     else animate(packet, { cx: x }, { duration: 0.6, easing: [0.22, 1, 0.36, 1] });
 
     const last = state.log[state.log.length - 1];
     const done = Object.values(report.sections).filter((s) => !state.live[s.id]).length;
     const total = report.outline.length;
-    const progress = total && report.status !== "planning" ? ` · ${Math.min(done, total)} of ${total} sections written` : "";
+    const progress = total && report.status === "researching" ? ` · ${Math.min(done, total)} of ${total} sections written` : "";
     $("#wait-status").innerHTML = `<b>${STATUS[report.status]}</b> ${esc(last ? last.message : "Starting")}${progress}`;
   }
 
@@ -189,16 +206,41 @@
     if (report.status === "awaiting_outline") html += outlineEditor();
     else html += reportBody();
 
-    sheet.innerHTML = html;
+    const arrived = patchSheet(html);
     watchSections();
     if (state.fresh.length) {
       for (const id of state.fresh) $("#sec-" + id)?.classList.add("fresh");
       $("#sec-" + state.fresh[0])?.scrollIntoView({ block: "start" });
       state.fresh = [];
+    } else if (arrived) {
+      enter(arrived);
     } else if (!BUSY.includes(report.status) && !state.quiet) {
-      enter(".sec, .outline-item", sheet);
+      enter(sheet.querySelectorAll(".sec, .outline-item"));
     }
     state.quiet = false;
+  }
+
+  // Swap in only the blocks whose HTML changed, so a finished section stays put (scroll position, text
+  // selection, no flicker) while the others are still being written. Returns the sections that just got their
+  // text, or null when the page had to be redrawn whole (its blocks were added, removed or reordered).
+  const drawnHtml = new WeakMap();
+  function patchSheet(html) {
+    const box = document.createElement("div");
+    box.innerHTML = html;
+    const next = [...box.children];
+    const now = [...sheet.children];
+    for (const block of next) drawnHtml.set(block, block.outerHTML);
+    if (next.length !== now.length || !next.every((block, i) => block.id && block.id === now[i].id)) {
+      sheet.replaceChildren(...next);
+      return null;
+    }
+    const arrived = [];
+    next.forEach((block, i) => {
+      if (drawnHtml.get(now[i]) === drawnHtml.get(block)) return;
+      if (now[i].querySelector(".skel") && !block.querySelector(".skel")) arrived.push(block);
+      now[i].replaceWith(block);
+    });
+    return arrived;
   }
 
   // Highlight the section being read in the Outline tab.
@@ -242,6 +284,12 @@
       </div><div id="body-${id}" ${shut ? "hidden" : ""}>${body}</div></section>`;
   }
 
+  // "searching", "reading" ... for a section that is being worked on, else undefined.
+  function doingNow(id) {
+    const step = state.live[id];
+    return step && (DOING[step] || step);
+  }
+
   function skeleton() {
     return '<div class="sec-body">' + '<div class="skel"></div>'.repeat(4) + "</div>";
   }
@@ -249,7 +297,7 @@
   function sectionHtml(item, index) {
     const report = state.report;
     const section = report.sections[item.id];
-    const doing = state.live[item.id];
+    const doing = doingNow(item.id);
     const waiting = !section && BUSY.includes(report.status);
     let body = skeleton();
     if (section) body = `<div class="sec-body">${paragraphs(section) || `<p class="hint">${esc(section.note)}</p>`}</div>`;
@@ -309,7 +357,7 @@
     const report = state.report;
     const ids = Object.keys(report.numbers);
     if (!ids.length) return "";
-    return `<section class="refs"><h2>References</h2><ol>${ids.map((sid) => {
+    return `<section class="refs" id="refs"><h2>References</h2><ol>${ids.map((sid) => {
       const source = report.sources[sid];
       return `<li id="ref-${report.numbers[sid]}"><a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(plainTitle(source.title))}</a> (${esc(source.domain)})
         <span class="ref-dates">${esc(window.Insights ? window.Insights.dates(source) : "")}</span></li>`;
@@ -499,7 +547,7 @@
     state.chatFor = null;
     $("#panel").classList.add("is-open");
     drawSide();
-    enter(".card, .insight, .senti, .toc-link", side);
+    enter(side.querySelectorAll(".card, .insight, .senti, .toc-link"));
   }
   $(".panel-tabs").addEventListener("click", (event) => {
     const tab = event.target.dataset.tab;
@@ -529,7 +577,7 @@
     if (!report.outline.length) return '<p class="hint">The outline appears here once it is planned.</p>';
     const rows = report.outline.map((item, i) => {
       const section = report.sections[item.id];
-      const doing = state.live[item.id];
+      const doing = doingNow(item.id);
       const trust = section && section.text ? Math.round(section.trust * 100) + "%" : "";
       const clashes = conflictsOn() ? report.conflicts.per_section[item.id] || 0 : 0;
       const chip = clashes ? `<span class="pill warn cf-chip" title="${clashes} conflict${clashes > 1 ? "s" : ""} in this section">${clashes} conflict${clashes > 1 ? "s" : ""}</span>` : "";
@@ -1139,6 +1187,7 @@
       const response = await fetch(`/api/sessions/${state.report.session_id}/messages/stream`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }),
       });
+      if (!response.ok) throw new Error("HTTP " + response.status);
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       for (;;) {
@@ -1152,7 +1201,7 @@
           const kind = eventLine.slice(7);
           const data = JSON.parse(dataLine.slice(6));
           if (kind === "token" || kind === "done") reply.querySelector(".thinking")?.remove();
-          if (kind === "token") body.textContent += data;
+          if (kind === "token") { reply.classList.add("streaming"); body.textContent += data; }
           if (kind === "done") { body.textContent = data.content; showFrom(reply, data.sources, data.content); }
           $("#chat-log").scrollTop = $("#chat-log").scrollHeight;
         }
@@ -1161,6 +1210,7 @@
       reply.querySelector(".thinking")?.remove();
       body.textContent = "Something went wrong: " + error.message;
     }
+    reply.classList.remove("streaming");
     form.querySelector("button").disabled = false;
     form.content.disabled = false;
     form.content.focus();
