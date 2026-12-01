@@ -60,7 +60,10 @@
   </section>
   {% endif %}
 
-  <a class="tour-link" href="/welcome">How it works {{ icon("external", 14) }}</a>
+  <div class="group">
+    <a class="tour-link{% if on_evals %} active{% endif %}" href="/evals"{% if on_evals %} aria-current="page"{% endif %}>{{ icon("chart", 14) }}Evaluation</a>
+    <a class="tour-link" href="/welcome">How it works {{ icon("external", 14) }}</a>
+  </div>
   {% if user %}
   <div class="account">
     <span class="account-avatar" aria-hidden="true">{{ (user.name or user.email)[:1]|upper }}</span>

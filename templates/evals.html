@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Evaluation · ResearchPilot{% endblock %}
+
+{% macro legend() %}
+<p class="ev-legend" aria-hidden="true">
+  <span><i class="ev-key old"></i>v1</span>
+  <span><i class="ev-key new"></i>v2</span>
+</p>
+{% endmacro %}
+
+{# the size of a change, coloured by whether it is good news; the word keeps it readable without colour #}
+{% macro chip(row, word=false) %}
+<span class="ev-chip {{ row.status }}">
+  {%- if word %}{{ {"better": "Better", "same": "Same", "worse": "Worse"}[row.status] }}{% if row.change != "no change" %} · {% endif %}{% endif -%}
+  {%- if row.change != "no change" %}{{ row.change }}{% elif not word %}no change{% endif -%}
+</span>
+{% endmacro %}
+
+{% block body %}
+<div class="layout two">
+  {% include "partials/sidebar.html" %}
+
+  <main class="chat">
+    <header class="chat-header">
+      <button type="button" class="icon-btn only-mobile" data-toggle="sidebar" aria-label="Open menu">{{ icon("menu") }}</button>
+      <span class="chat-title">Evaluation</span>
+    </header>
+
+    <div class="scroll">
+      <div class="ev">
+        {% if not evals %}
+        <section class="ev-head">
+          <h1>No evaluation results yet</h1>
+          <p>Run both versions, then reload this page:</p>
+          <pre class="ev-code">uv run python -m evals.run --label v1 --no-verify --retrieval dense
+uv run python -m evals.run --label v2</pre>
+        </section>
+        {% else %}
+        {% set old, new = evals.versions %}
+        {% set v = evals.verdict %}
+
+        <section class="ev-head">
+          <p class="ev-eyebrow">v1 against v2 · {{ evals.topics }} topics · {{ evals.run_at.day }} {{ evals.run_at.strftime("%B %Y") }}</p>
+          <h1>
+            {% if v.answer == "Yes" %}Yes, v2 is better.
+            {% elif v.answer == "No" %}No, v2 is not better.
+            {% else %}Mixed result for v2.{% endif %}
+          </h1>
+          <ul class="ev-tally">
+            {% set TALLY = {"better": "improved", "same": "stayed the same", "worse": "got worse or cost more"} %}
+            {% for group in evals.groups %}{% if group.rows %}
+            <li><a class="{{ group.status }}" href="#ev-{{ group.status }}"><b>{{ group.rows|length }}</b> {{ TALLY[group.status] }}</a></li>
+            {% endif %}{% endfor %}
+          </ul>
+        </section>
+
+        <section class="ev-tiles" aria-label="Key results">
+          {% for row in evals.highlights %}
+          <div class="ev-card ev-tile">
+            <span class="ev-tile-name">{{ row.name }}</span>
+            <span class="ev-tile-fig">{{ row.new }}</span>
+            <span class="ev-tile-was">was {{ row.old }} in v1</span>
+            {{ chip(row, word=true) }}
+          </div>
+          {% endfor %}
+        </section>
+
+        <section aria-labelledby="ev-what-title">
+          <h2 class="ev-h" id="ev-what-title">What was compared</h2>
+          <div class="ev-versions">
+            {% for version in evals.versions %}
+            <div class="ev-card ev-version">
+              <h3><i class="ev-key {{ 'old' if loop.first else 'new' }}"></i>{{ version.label }} · {{ version.name }}</h3>
+              <ul>
+                <li>{% if version.verify %}<b>Fact-checks</b> every sentence against its sources{% else %}<b>No fact-check</b>: keeps every sentence{% endif %}</li>
+                <li>Chatbot searches {% if version.retrieval == "hybrid" %}<b>by meaning and keywords</b>{% elif version.retrieval == "dense" %}<b>by meaning</b> only{% else %}<b>by keywords</b> only{% endif %}</li>
+              </ul>
+            </div>
+            {% endfor %}
+          </div>
+          <p class="ev-note">Both wrote a report on the same {{ evals.topics }} topics. A separate model ({{ new.judge }}) checked <b>{{ evals.sentences }}</b> sentences against their sources and asked the chatbots <b>{{ evals.questions }}</b> questions.</p>
+        </section>
+
+        <section aria-labelledby="ev-compare-title">
+          <div class="ev-h-row">
+            <h2 class="ev-h" id="ev-compare-title">Measure by measure</h2>
+            {{ legend() }}
+          </div>
+
+          {% for group in evals.groups %}{% if group.rows %}
+          <div class="ev-group" id="ev-{{ group.status }}">
+            <h3 class="ev-group-title {{ group.status }}"><i></i>{{ group.title }} <span>{{ group.rows|length }}</span></h3>
+            <ul class="ev-card ev-rows">
+              {% for row in group.rows %}
+              <li class="ev-row">
+                <div class="ev-row-text">
+                  <p class="ev-row-name">{{ row.name }}</p>
+                  <p class="ev-row-what">{{ row.what }}{% if row.lower_is_better %} · lower is better{% endif %}</p>
+                </div>
+                <div class="ev-bars" role="img" aria-label="{{ row.name }}: v1 {{ row.old }}, v2 {{ row.new }}">
+                  <span class="ev-track" title="v1 Baseline: {{ row.old }}"><i class="old" style="width: {{ row.old_width }}%"></i></span>
+                  <span class="ev-bar-value">{{ row.old }}</span>
+                  <span class="ev-track" title="v2 Full system: {{ row.new }}"><i class="new" style="width: {{ row.new_width }}%"></i></span>
+                  <span class="ev-bar-value is-new">{{ row.new }}</span>
+                </div>
+                {{ chip(row) }}
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}{% endfor %}
+        </section>
+
+        {% set t = evals.by_topic %}
+        {% if t.rows %}
+        <section aria-labelledby="ev-topics-title">
+          <div class="ev-h-row">
+            <h2 class="ev-h" id="ev-topics-title">Topic by topic</h2>
+            {{ legend() }}
+          </div>
+          <p class="ev-sub">Unsupported sentences in each report. Further left is better. v2 is lower on <b>{{ t.lower }} of {{ t.rows|length }}</b> topics and higher on <b>{{ t.higher }}</b>.</p>
+          <div class="ev-card ev-topics" style="--ev-steps: {{ t.ticks|length - 1 }}">
+            {% for row in t.rows %}
+            <div class="ev-topic" title="{{ row.topic }}: v1 {{ row.old }}, v2 {{ row.new }}">
+              <span class="ev-topic-name">{{ row.topic }}</span>
+              <span class="ev-plot" role="img" aria-label="v1 {{ row.old }}, v2 {{ row.new }}">
+                {% set left = [row.old_at, row.new_at]|min %}
+                <i class="ev-link" style="left: {{ left }}%; width: {{ (row.old_at - row.new_at)|abs }}%"></i>
+                <i class="ev-dot old" style="left: {{ row.old_at }}%"></i>
+                <i class="ev-dot new" style="left: {{ row.new_at }}%"></i>
+              </span>
+              <span class="ev-topic-values">{{ row.old }} → {{ row.new }}</span>
+              <span class="ev-topic-change {{ row.direction }}">
+                {% if row.direction == "lower" %}↓ {{ row.points }} lower{% elif row.direction == "higher" %}↑ {{ row.points }} higher{% else %}level{% endif %}
+              </span>
+            </div>
+            {% endfor %}
+            <div class="ev-topic ev-axis" aria-hidden="true">
+              <span></span>
+              <span class="ev-ticks">{% for tick in t.ticks %}<i style="left: {{ tick.at }}%">{{ tick.label }}</i>{% endfor %}</span>
+              <span></span><span></span>
+            </div>
+          </div>
+        </section>
+        {% endif %}
+
+        <p class="ev-note ev-foot">Each version was run once and graded by a model, so changes under {{ evals.noise_points }} points count as “stayed the same” and single topics are noisy. Full table: <code>docs/EVALUATION.md</code>.</p>
+        {% endif %}
+      </div>
+    </div>
+  </main>
+</div>
+{% endblock %}

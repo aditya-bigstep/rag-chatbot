@@ -20,7 +20,6 @@ from app.research.conflict_trust import domain_kind
 from app.research.conflict_values import numbers_in
 from app.research.conflicts import ConflictGraph, default_choice, flat, options_for, patches_for, run_key
 from app.research.deps import Deps
-from app.research.factcheck import FactCheckGraph, new_record, verification_view
 from app.research.graph import ResearchGraph
 from app.research.kb import remove_report, sync_report
 from app.research.reader import domain_of
@@ -92,10 +91,9 @@ class ResearchService:
         self.graph = ResearchGraph(deps).build(checkpointer)
         self.analysis_graph = AnalysisGraph(deps).build()
         self.conflict_graph = ConflictGraph(deps).build()
-        self.factcheck_graph = FactCheckGraph(deps).build()
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.active: set[str] = set()
-        self.finishing: set[str] = set()  # reports whose verify + analysis pass is running in this process
+        self.finishing: set[str] = set()  # reports whose analysis pass is running in this process
 
     # ------------------------------------------------------------------ reading
     def get(self, report_id: str) -> dict[str, Any]:
@@ -112,7 +110,7 @@ class ResearchService:
             if is_synthesis(item) and section:
                 section["stale"] = bool(section.get("basis")) and section["basis"] != basis  # body changed since
         report["has_synthesis"] = any(is_synthesis(item) for item in report["outline"])
-        report["verification"] = verification_view(report)
+        report.pop("verification", None)  # saved by an older version (the fact-check tab, now removed)
         post = report.get("post") or {}
         if post.get("state") == "running" and report_id not in self.finishing and report_id not in self.active:
             report["post"] = {**post, "state": "interrupted"}  # the server restarted during the pass
@@ -192,41 +190,13 @@ class ResearchService:
         self._record(report_id, run, analysis=result["analysis"])
         return self.get(report_id)
 
-    def verify(self, report_id: str) -> dict[str, Any]:
-        """Check every claim against all the report's evidence (app/research/factcheck.py). Claims whose text and
-        evidence did not change since the last check reuse their verdicts: no LLM call for them."""
-        report = self._expect(report_id, "ready")
-        cache = (self.store.get(report_id).get("verification") or {}).get("cache", {})
-        tracker = UsageTracker()
-        started = time.time()
-        config = {
-            "callbacks": [tracker],
-            "run_name": "verification",
-            "tags": ["researchpilot", "verification"],
-            "metadata": {"report_id": report_id},
-        }
-        result = self.factcheck_graph.invoke({"report": report, "cache": cache}, config=config)
-        run = {
-            "kind": "verification",
-            "at": utc_now(),
-            "seconds": round(time.time() - started, 1),
-            "search_calls": 0,
-            "pages_read": 0,
-            "checked": len(result.get("results", [])),
-            **tracker.summary(),
-        }
-        self._record(report_id, run, verification=new_record(result))
-        return self.get(report_id)
-
     def finish(self, report_id: str) -> None:
-        """After a new report: verify its claims, then analyse it. Runs in the background; the report is
-        already usable, and a failure here is recorded without touching the report."""
-        steps = (("verifying", self.verify), ("analysing", self.analyze))
+        """After a new report: analyse it. Runs in the background; the report is already usable, and a
+        failure here is recorded without touching the report."""
         self.finishing.add(report_id)
         try:
-            for step, action in steps:
-                self.store.update(report_id, post={"state": "running", "step": step, "at": utc_now()})
-                action(report_id)
+            self.store.update(report_id, post={"state": "running", "step": "analysing", "at": utc_now()})
+            self.analyze(report_id)
             self.store.update(report_id, post={"state": "done", "step": "", "at": utc_now()})
         except Exception as exc:
             logger.exception("Finishing steps failed for %s", report_id)
@@ -500,7 +470,7 @@ class ResearchService:
         self.store.save(report)
         first = kind in ("research", "recovery") and not report.get("analysis") and not report.get("post")
         if status == "ready" and first and self.settings.research_auto_analysis:
-            self.store.update(report_id, post={"state": "running", "step": "verifying", "at": utc_now()})
+            self.store.update(report_id, post={"state": "running", "step": "analysing", "at": utc_now()})
             self.finishing.add(report_id)
             self.pool.submit(self.finish, report_id)
         if status == "ready" and report.get("kb") and self.vector_store is not None:

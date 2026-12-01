@@ -138,7 +138,6 @@ app/
     verify.py      claim parsing and the two-stage support check
     analysis.py    analysis graph: sentiment, insights, opportunities, risks, recommendations (grounded in code)
     synthesis.py   Executive Summary and Conclusion written from the finished sections
-    factcheck.py   fact-verification graph: every claim against all evidence, independent origins
     conflicts.py   conflict graph: claims, grouping, judge, resolution rules; patches for "Apply to report"
     conflict_trust.py / conflict_values.py   source scoring and value normalisation for it (no LLM)
     kb.py          report to vector store, section by section

@@ -48,8 +48,55 @@ answer. The runner skips topics that are already in the result file, so it can b
 
 ## Results
 
-No results yet. The earlier readings were deleted so the numbers can be taken again from scratch.
-After running the three commands above, paste the table printed by `evals.compare` here.
+Run on 1 December 2026. All 12 topics were scored in both versions. Writer: `gemini-3.5-flash-lite`.
+Judge: `openai:gpt-4o-mini`. Scores are averages over the 12 topics, from 0 to 1 unless a unit is given.
+
+| Metric | v1 | v2 |
+|---|---:|---:|
+| Citation validity: URL resolves | 1.00 | 1.00 |
+| Citation validity: source supports the claim | 0.87 | 0.88 |
+| Groundedness (supported sentences) | 0.83 | 0.88 |
+| Hallucination rate (lower is better) | 0.17 | 0.12 |
+| Uncited sentences per report (lower is better) | 1.42 | 0.00 |
+| Coverage of expected aspects | 1.00 | 0.98 |
+| Source diversity (unique domains / sources) | 0.97 | 0.95 |
+| Structure and readability (rubric) | 0.72 | 0.65 |
+| Sentences per report | 33 | 27 |
+| Sentences removed by verification | 0.00 | 5.08 |
+| Chat faithfulness | 0.79 | 0.88 |
+| Chat answer relevancy | 0.79 | 0.96 |
+| Context precision | 0.36 | 0.36 |
+| Context recall | 1.00 | 1.00 |
+| Correct refusals (out-of-scope questions) | 1.00 | 1.00 |
+| Answerable questions answered | 0.75 | 0.88 |
+| Latency per report (s) | 22 | 49 |
+| LLM calls per report | 4.00 | 11 |
+| Input tokens per report | 3649 | 6298 |
+| Output tokens per report | 905 | 1597 |
+| Estimated cost per report (USD) | 0.0032 | 0.0035 |
+| Search calls per report | 6.00 | 6.00 |
+| Pages read per report | 12 | 11 |
+
+### What changed and what we learned
+
+- **Verification makes reports more trustworthy.** v2 removes about 5 sentences per report. The hallucination
+  rate falls from 17% to 12%, and no sentence is left without a citation (v1 averages 1.42 per report).
+- **The chatbot improves.** Faithfulness rises from 0.79 to 0.88, answer relevancy from 0.79 to 0.96, and the
+  share of in-scope questions it answers from 0.75 to 0.88. Out-of-scope questions are refused every time in
+  both versions.
+- **The price is time and calls.** A v2 report takes 49 seconds against 22, and uses 11 model calls against 4.
+- **Reports read slightly worse.** Readability drops from 0.72 to 0.65 and coverage from 1.00 to 0.98, because
+  removing unsupported sentences leaves shorter sections with less connecting text.
+- **Hybrid retrieval did not improve context precision.** It is 0.36 in both versions. Recall is 1.00 in both,
+  so the right section is always retrieved, along with chunks from neighbouring sections.
+
+### Limits of this run
+
+- The cost row is a rough guess: `app/research/usage.py` has no list price for `gemini-3.5-flash-lite`.
+- The Gemini free-tier daily quota ran out late in the v2 run. Two topics failed and were rerun on a second
+  key. Some sections of the topics written just before that may have come from the fallback model
+  (`LLM_FALLBACK_MODEL`); this was not checked.
+- One run per version, so differences of a few points (for example 0.87 against 0.88) are within noise.
 
 ## Files
 
