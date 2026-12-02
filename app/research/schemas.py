@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class PlannedSection(BaseModel):
@@ -45,6 +45,15 @@ class SectionSentiment(BaseModel):
     label: Literal["positive", "neutral", "negative"]
     score: float = 0.0
     why: str = ""
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def known_label(cls, value: object) -> str:
+        """Models sometimes answer "mixed" or "balanced" when sources disagree. Anything that is not one of
+        the three labels becomes neutral, so one odd word does not fail the whole analysis; the score and
+        the reason still carry the nuance."""
+        label = str(value).strip().lower()
+        return label if label in ("positive", "neutral", "negative") else "neutral"
 
 
 class Insight(BaseModel):

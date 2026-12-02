@@ -306,6 +306,19 @@ def test_confidence_counts_independent_publishers(service: ResearchService, llm:
     assert item["origins"] == 2 and item["confidence"] == "medium"
 
 
+def test_an_unknown_sentiment_label_becomes_neutral(service: ResearchService, llm: PipelineLLM) -> None:
+    """A model that answers "mixed" must not fail the whole analysis."""
+    report = ready(service)
+    ids = [i["id"] for i in report["outline"] if i.get("kind") != "synthesis"]
+    analysis = default_analysis(ids)
+    analysis["overall"]["label"] = "mixed"
+    analysis["sections"][0]["label"] = " Positive "
+    llm.analysis = analysis
+    result = service.analyze(report["id"])["analysis"]
+    assert result["overall"]["label"] == "neutral"
+    assert result["sections"][0]["label"] == "positive"
+
+
 def test_source_sentiment_comes_with_the_sentence_behind_it(service: ResearchService) -> None:
     report = ready(service)
     analysis = service.analyze(report["id"])["analysis"]

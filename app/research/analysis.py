@@ -27,8 +27,9 @@ from app.research.schemas import Analysis
 ANALYSIS_PROMPT = (
     "You analyse a research report. Use ONLY what the report says; never add generic advice it does not support.\n"
     "1. Sentiment: how favourable is the picture for the topic? Give an overall label and one per section "
-    "(positive, neutral or negative), a score from -1 to 1 and a one sentence reason. Sentiment is how the "
-    "sources talk about the topic, not a fact.\n"
+    "(positive, neutral or negative), a score from -1 to 1 and a one sentence reason. The label must be "
+    "exactly one of those three words: when the picture is mixed or the sources disagree, use neutral and "
+    "explain the mix in the reason. Sentiment is how the sources talk about the topic, not a fact.\n"
     "2. takeaways: 3 to 5 key insights, each with kind = finding (an important result), trend (a pattern or "
     "direction), consensus (several sources say it), change (something that changed over time) or "
     "disagreement (sources differ).\n"
