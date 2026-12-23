@@ -7,11 +7,11 @@ approve it, searches and reads the web, writes a cited report, and removes any s
 Then you can ask for changes (only the affected sections are redone), find conflicting claims between sources,
 run a sentiment and recommendations analysis, and chat with the report through a RAG chatbot.
 
-### Live demo: **<https://researchpilot-l60m.onrender.com>**
+### Live demo: **<https://rag-chatbot-v4t2.onrender.com>**
 
 No sign-up needed:
 
-- **Read a finished report:** open the [example report](https://researchpilot-l60m.onrender.com/examples/0121f27588ad)
+- **Read a finished report:** open the [example report](https://rag-chatbot-v4t2.onrender.com/examples/0121f27588ad)
   and click any citation to see the passage behind it.
 - **Run your own:** type a topic on the home page and press *Plan the report*. You continue as a guest with
   3 free reports.
